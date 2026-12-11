@@ -24,11 +24,21 @@ def find_this_file() -> Path:
         if candidate.exists():
             return candidate
 
+    # A pip console-script launcher (weppcliff.exe) runs __main__.py from a zip
+    # appended to the .exe, so __main__.__file__ is "...\weppcliff.exe\__main__.py".
+    # Its parent is the .exe itself, and mkdir under it fails (WinError 183).
     main_mod = sys.modules.get("__main__")
     if main_mod and getattr(main_mod, "__file__", None):
-        return Path(main_mod.__file__).resolve()
+        candidate = Path(main_mod.__file__).resolve()
+        if candidate.parent.is_dir():
+            return candidate
 
-    return Path(__file__).resolve()
+    # Console script: use the source checkout's entry script when there is one
+    # (editable install), otherwise the current directory.
+    entry = Path(__file__).resolve().parents[1] / "weppcliff.py"
+    if entry.exists():
+        return entry
+    return Path.cwd() / "weppcliff.py"
 
 
 def set_wds(config: WeppcliffConfig) -> None:
