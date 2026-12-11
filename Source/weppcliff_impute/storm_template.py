@@ -154,7 +154,9 @@ def apply_template_to_day(
     rows: list[dict] = []
     total_p = float(max(daily_precip, 0.0))
     for off, dur, frac in zip(tpl.offsets_min, tpl.dur, tpl.precip_frac, strict=True):
-        t = base + pd.Timedelta(minutes=start + off)
+        # Whole seconds: the pipeline carries time as H:M:S, and a sub-second
+        # Timestamp cannot be stored in pandas 3's datetime64[us] DT_1 column.
+        t = (base + pd.Timedelta(minutes=start + off)).round("s")
         rows.append(
             {
                 "DT_1": t,

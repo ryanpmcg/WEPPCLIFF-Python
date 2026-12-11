@@ -90,7 +90,9 @@ def generate_parametric_day(
     total = float(max(daily_precip, 0.0))
     rows: list[dict] = []
     for off, d, frac in zip(offsets, dur, fracs, strict=True):
-        t = base + pd.Timedelta(minutes=float(start_minute + off))
+        # Whole seconds: the pipeline carries time as H:M:S, and a sub-second
+        # Timestamp cannot be stored in pandas 3's datetime64[us] DT_1 column.
+        t = (base + pd.Timedelta(minutes=float(start_minute + off))).round("s")
         rows.append(
             {
                 "DT_1": t,
