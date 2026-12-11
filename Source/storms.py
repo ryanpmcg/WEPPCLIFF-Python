@@ -150,7 +150,11 @@ def identify_storms(
         (dt.diff().dt.total_seconds() / 60.0).iloc[1:].to_numpy(),
     ])
     out["ANT"] = dif
-    out["BTW"] = out["ANT"] - out["DUR"]
+    # Times are whole seconds, so a real gap is >= 1/60 min. Imputed DUR and
+    # timestamp-derived ANT take different float paths, and equal values can
+    # differ by ~1e-14; without this floor that noise reads as a gap and the
+    # .cli gets a gap breakpoint just before the previous one.
+    out["BTW"] = (out["ANT"] - out["DUR"]).round(9)
     out["CUM"] = out["ANT"].cumsum()
     out = evaluate_connectivity(out, config)
 
