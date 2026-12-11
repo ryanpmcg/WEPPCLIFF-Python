@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 
+from Source import __version__
 from Source.config import LR
 
 LOGO = """
@@ -21,8 +22,8 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 """
 
-LICENSE = """
-  WEPP Climate File Formatter (WEPPCLIFF) Version 1.7
+LICENSE = f"""
+  WEPP Climate File Formatter (WEPPCLIFF) Version {__version__}
   Copyright (c) 2023 Ryan P. McGehee
 
   This program is free software: you can redistribute it and/or modify
