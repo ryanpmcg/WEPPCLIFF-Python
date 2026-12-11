@@ -35,7 +35,10 @@ def _resolve_day_intervals(day_df: pd.DataFrame, *, min_gap_min: float = 0.5) ->
         prev_end = new_starts[-1] + pd.Timedelta(minutes=float(durs[i - 1]))
         desired = starts.iloc[i]
         if desired < prev_end + pd.Timedelta(minutes=min_gap_min):
-            desired = prev_end + pd.Timedelta(minutes=min_gap_min)
+            # Round up to a whole second: the rest of the pipeline (H:M:S
+            # strings, SECOND column, .cli writer) carries time at 1 s, and
+            # fractional-minute DUR here would otherwise leave sub-second times.
+            desired = (prev_end + pd.Timedelta(minutes=min_gap_min)).ceil("s")
         new_starts.append(desired)
 
     out["DT_1"] = new_starts
@@ -79,11 +82,13 @@ def trim_overlap_durations(df: pd.DataFrame) -> pd.DataFrame:
     out = df.sort_values("DT_1").reset_index(drop=True).copy()
     if len(out) < 2:
         return out
-    lap_time = out["DT_1"] + pd.to_timedelta(out["DUR"], unit="m")
-    lap_diff = (lap_time - out["DT_1"].shift(-1)).dt.total_seconds() / 60.0
-    lap_diff = lap_diff.fillna(0.0).clip(lower=0.0)
-    locs = lap_diff[lap_diff > 0].index
+    # Trim DUR to the gap to the next timestamp. Assign the gap directly: the old
+    # DUR - (DUR - gap) left ~1e-14 min of float noise, so BTW = ANT - DUR came out
+    # slightly positive and the .cli got a gap breakpoint a hair before the
+    # previous breakpoint ("time decreased").
+    gap = (out["DT_1"].shift(-1) - out["DT_1"]).dt.total_seconds() / 60.0
+    locs = out.index[(out["DUR"] > gap).to_numpy(dtype=bool)]
     if len(locs):
-        out.loc[locs, "DUR"] = out.loc[locs, "DUR"] - lap_diff.loc[locs]
+        out.loc[locs, "DUR"] = gap.loc[locs]
         out["DUR"] = out["DUR"].clip(lower=0.1)
     return out

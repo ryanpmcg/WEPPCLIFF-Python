@@ -317,9 +317,16 @@ def create_cli_file(data: WeppcliffData, header: str, export) -> None:
     dt_str = pcp_df["DT_1"].to_numpy()
     clock_h = np.array([s[11:13] for s in dt_str], dtype=object)
     clock_m = np.array([s[14:16] for s in dt_str], dtype=object)
+    clock_s = np.array([s[17:19] for s in dt_str], dtype=object)
     cligen_h = clock_h.copy()
-    cligen_m = clock_m.copy()
-    midnight = (clock_h == "00") & (clock_m == "00")
+    # Keep seconds as a fractional minute. Imputed rows carry seconds; dropping
+    # them puts a breakpoint up to 59 s before its true time while gap lines
+    # (time - DUR) and generate_export_data still use the full timestamp, so a
+    # day's breakpoint times can run backwards.
+    cligen_m = np.array(
+        [int(m) + int(sec) / 60.0 for m, sec in zip(clock_m, clock_s)], dtype=float
+    )
+    midnight = (clock_h == "00") & (clock_m == "00") & (clock_s == "00")
     cligen_h[midnight] = "24"
     pcp_df["CLOCK_H"] = clock_h
     pcp_df["CLOCK_M"] = clock_m
