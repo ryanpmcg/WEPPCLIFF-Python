@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +11,19 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 from Source.cli_validate import validate_cli_file  # noqa: E402
-R_ROOT = Path("/Users/home/Software/Antigravity/WEPPCLIFF")
+# R WEPPCLIFF checkout holding AUTOTEST/OUTPUT reference files. Set
+# WEPPCLIFF_R_ROOT to point at it; otherwise look for a sibling "WEPPCLIFF"
+# checkout, then the original development Mac path.
+R_ROOT_CANDIDATES = [
+    Path(p)
+    for p in (
+        os.environ.get("WEPPCLIFF_R_ROOT"),
+        ROOT.parent / "WEPPCLIFF",
+        "/Users/home/Software/Antigravity/WEPPCLIFF",
+    )
+    if p
+]
+R_ROOT = next((p for p in R_ROOT_CANDIDATES if (p / "AUTOTEST" / "OUTPUT").is_dir()), None)
 VENV_PYTHON = ROOT / ".venv" / "bin" / "python"
 PYTHON = VENV_PYTHON if VENV_PYTHON.exists() else Path(sys.executable)
 
@@ -89,6 +102,9 @@ def _run_weppcliff(name: str, extra_args: list[str]) -> Path:
 @pytest.mark.parametrize("name,args", AUTOTEST_CASES)
 def test_cli_matches_r_reference(name: str, args: list[str]) -> None:
     """Python .cli output must match R output generated on this machine."""
+    if R_ROOT is None:
+        looked = ", ".join(str(p) for p in R_ROOT_CANDIDATES)
+        pytest.skip(f"R reference checkout not found; set WEPPCLIFF_R_ROOT (looked in: {looked})")
     r_cli = R_ROOT / "AUTOTEST" / "OUTPUT" / f"{name}.cli"
     if not r_cli.exists():
         pytest.skip(f"R reference missing: {r_cli}")
