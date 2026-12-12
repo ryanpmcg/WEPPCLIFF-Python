@@ -96,18 +96,23 @@ jobs:
         shell: bash
         run: |
           python -m pytest Development/tests/test_gapfill_autotutorial.py -q -p no:cacheprovider
-      - name: Build sdist and wheel & verify exclusions
+      - name: Build sdist, wheel, CycloneDX SBOM & SHA256SUMS
         shell: bash
         run: |
+          python -m pip install cyclonedx-bom
           python -m build --no-isolation
+          cyclonedx-py environment --of JSON -o dist/weppcliff-sbom.cdx.json
+          sha256sum dist/*.whl dist/*.tar.gz dist/weppcliff-sbom.cdx.json > dist/SHA256SUMS.txt
           python - <<'PY'
-          import tarfile, zipfile
+          import json, tarfile, zipfile
           from pathlib import Path
 
           forbidden = ("Development/", "Autotest/", "JOSS-PAPER/", "Documentation/Planning/")
           sdists = list(Path("dist").glob("*.tar.gz"))
           wheels = list(Path("dist").glob("*.whl"))
           assert sdists and wheels, "expected sdist and wheel in dist/"
+          sbom = json.loads(Path("dist/weppcliff-sbom.cdx.json").read_text(encoding="utf-8"))
+          assert sbom.get("bomFormat") == "CycloneDX"
 
           with tarfile.open(sdists[0], "r:gz") as tf:
               names = tf.getnames()
@@ -121,5 +126,10 @@ jobs:
               leaks = [n for n in names if n.startswith(bad)]
               assert not leaks, f"wheel leaked internal path {bad}: {leaks[:3]}"
 
-          print(f"Release artifacts verified clean: {sdists[0].name}, {wheels[0].name}")
+          print(f"Release artifacts + SBOM verified clean: {sdists[0].name}, {wheels[0].name}")
           PY
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: weppcliff-core-release
+          path: dist/*
