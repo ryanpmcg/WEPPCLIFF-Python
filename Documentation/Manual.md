@@ -1,146 +1,241 @@
-# WEPPCLIFF MANUAL
+# WEPPCLIFF User Manual (Version 2.1.0)
 
-## METADATA:
+- **Author:** Ryan P. McGehee
+- **Software Version:** 2.1.0 (Python)
+- **Last Updated:** 2026-12-12
 
-	Author:		Ryan P. McGehee
-	Modified:	17 January 2024
+## Overview
 
-## PURPOSE:
+WEPPCLIFF (WEPP Climate File Formatter) converts observed meteorological and precipitation records into validated CLIGEN `.cli` input files for WEPP and computes rainfall kinetic energy / erosion indices (EI) for USLE-family models. Version 2.1 builds on the Python 2.0 port with:
 
-	Provide a manual of WEPPCLIFF (v1.7) syntax, which is easily accessible.
+- **Three-state daily precipitation `EVENT` detection** for regular-interval (e.g., 15-minute QPCP) gauges while preserving legacy 0/1 + calendar-month outage detection on breakpoint-only files.
+- **PHIGI hierarchical gap filling (`-gf phigi`)** with solar clear-sky transmittance QC, seasonal weather-type mixtures, hurdle precipitation, storm-template sub-daily disaggregation, and structured `Imputation-Report.json` provenance metadata.
+- **Climatology reference window bounds (`-fcs` / `-fce`)** for two-pass imputation stability across extended records.
+- **Modern CLI ergonomics:** `--help`, `--version`, `--quiet`, `--no-banner`, `--config <file.toml>`, `--seed <int>`, `--log-file <path>`, and `WEPPCLIFF_ACCEPT_LICENSE=1`.
 
-## NOTES:
+---
 
-	WEPPCLIFF is always being improved, which means that its functions and
-	syntax may change over time, but changes are only made when absolutely
-	necessary. Most commands, especially core functionality, will not change
-	much over time.
-	
-	As of WEPPCLIFF Version 1.6 automated gap filling and quality checking
-	routines were determined to be satisfactory for continued use, but they
-	are not perfect. These routines were broadly evaluated and published in
-	"An Updated Isoerodent Map of the Conterminous United States" (McGehee 
-	et al. 2022). They found the gap filling model added substantial value
-	to stations with gaps, but the filled storm data tended to be less 
-	erosive than the original storms by about 10% on average. This will
-	likely be addressed in a future update. But users should be aware of
-	the limitation in the meantime.
+## Quick Start
 
-	KEEP THESE NOTES IN MIND FOR UNDERSTANDING THE CURRENT CAPABILITIES OF
-	WEPPCLIFF AS WELL AS THOSE TO BE INCLUDED IN FUTURE RELEASES.
+```bash
+# Check installed version and CLI usage
+weppcliff --version
+weppcliff --help
 
-## INSTALLATION ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-fr|first run|off (absent)|flag present|when present, install dependencies (first run on a machine)
-la|license agreement| |Y / N|the default is to not provide a response to the license agreement
+# Run on bundled sample station (accepting license via flag)
+weppcliff -f ASOS_BPT_KMQE.csv -la y -fn KMQE_out
 
-## INPUT/OUTPUT ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-d|input directory|./INPUT|a directory|the parent directory of the single input file or the directory of files to process; the WEPPCLIFF home directory is the default local root
-o|output directory|./OUTPUT|a directory|the location where all .cli files will be written; the WEPPCLIFF home directory is the default local root
-e|export directory|./EXPORT|a directory|the location where all binary .rds (binary) or .json (text) files will be written; the WEPPCLIFF home directory is the default local root
-p|plot directory|./PLOTS|a directory|the location where all graphical output files will be written; the WEPPCLIFF home directory is the default local root
-f|filename|NONE|.txt, .csv, or .tsv file|the input file if there is only one; leaving this blank will cause the program to try and process all files in the input directory; accepts tab or comma separated entries (must be .tsv or .csv, respectively) or you can specify a delimiter for .txt files with -delim
-fn|output filename|station|a string|the name which will be used as default for all files written during WEPPCLIFF processing; specifying 'station' will search the input data for a station name to be assigned to the outputs (especially useful for parallel processing)
-delim|file delimiter|a single space|a string|specifies a delimiter to use when the input file is of type .txt
-fsp|file search pattern|NA|a string|specifies a pattern for grep-based searching and subsetting of input files
-isc|ignore search case|off (absent)|flag present|when present, ignore case when matching the file search pattern
-rs|recursive search|off (absent)|flag present|when present, search child directories for input files
+# Automated/headless run with TOML config, log file, and env license acceptance
+WEPPCLIFF_ACCEPT_LICENSE=1 weppcliff --config job.toml --quiet --log-file run.log
+```
 
-## FUNCTIONALITY ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-u|units|M|M <vars> / E <vars>|the units of the input file (Metric or English) followed by variables which are exceptions must be specified in order for the correct conversions to be applied
-qc|quality control|off (absent)|flag present|when present, perform quality control routines for the input data; the flags -qcop, -qcth, and -qcdf control the methodology
-id|impute missing data|off (absent)|flag present|when present, engage gap filling for missing data; the flags -im, -io, -qi, -iv, -pm, and -st control the methodology
-pd|plot data|off (absent)|flag present|when present, create graphical output for both inputs to WEPPCLIFF and resulting output data
-ed|export data|0|0 / 1 / 2 / 3 / 4 / 5 / 6|determines whether or not to generate binary or human readible output of internal calculations; (0) no files written; (1) all supported export files written; (2) a single binary file written (1 and 2 are the only options that export all internal calculations); (3-6) .csv text files written for only precipitation, daily, storm, or breakpoint timeseries dataframes, respectively
-ef|export format|npz|npz / parquet|Python: binary format for -ed 1 and 2. npz writes a compressed numpy archive from memory (default). parquet writes a zip of per-slot parquet tables (requires PyArrow). Not in R WEPPCLIFF.
-alt|alternative data|off (absent)|flag present|when present, use alternative data to calculate minimum, maximum, and dew point temperatures; this requires the variables AIR\_TEMP and REL\_HUM
-pmd|preserve missing data|off (absent)|flag present|when present, maintain NA values throughout execution; converts non-numeric inputs/calculations and the WEPPCLIFF missing data value (-99999) to NA
+On Windows from a local virtual environment:
 
-## PRECIPITATION ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-cp|cumulative precipitation|off (absent)|flag present|when present, input precipitation is cumulative; when absent, precipitation is incremental
-pi|precipitation interval|F|F / positive integer|specifies a precipitation time interval in minutes to use; (F) indicates that the data provided are already in breakpoint format (i.e. the interval is exactly the difference between measured values
-ai|aggregation interval|F|F / positive integer*|specifies a precipitation time interval in minutes to use for aggregating (summing) precipitation amounts; *the integer must be exactly divisible into 1440; (F) indicates that no aggregation should be performed; aggregated precipitation will result in equal amounts with different characteristics; this can be used to simulate the effect of coarser gauge measurements on various hydrologic and erosion outcomes
-ei|erosion index|off (absent)|flag present|when present, calculate erosion indices
-ee|energy equation|R2|ALL / ARS / MM / BF / AH282 / AH537 / AH703 / R2 / USER <exp>|specifies the energy equation to be used to calculate erosion indices; options include: Brown-Foster (BF), McGregor-Mutchler (MM), any of the three Agricultural Handbooks (282/537/703), the RUSLE2 version of the BF equation (R2) or a user specified equation (which must be followed by an acceptable Base R expression in terms of intensity as 'i'); an option for all equations (ALL) including the USER equation is available (USER is NULL if unspecified and will potentially fail to execute if left unspecified) and (ARS) uses all equations except for the USER equation
+```powershell
+.venv\Scripts\weppcliff.exe -f ASOS_BPT_KMQE.csv -la y -fn KMQE_out
+```
 
-## STORM CONTROL ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-sid|storm identifier|1|1:n|specifies which storm to use when -sm 2 (single event) is specified; this changes according to the storm separation method and parameters; this can also be used with -sdt for a known start time
-tth|time threshold|6|a positive number|the time threshold (in hours) to be used for summing precipitation in storm separation
-dth|depth threshold|1.27|a positive number|the depth threshold (in mm) to be used for determining breaks between storms
+---
 
-## QUALITY CONTROL ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-qcop|quality checking option|B|B / P / E|specifies the quality control method to use where values exceeding critical limits are called outliers and are removed; P allows physical rate and range limits to be applied to each of the 9 variables; E initiates several empirical tests to apply including: spiking, streaking, sticking, and return period (some additional control is possible through the other quality control arguments); B, the default, applies both
-chkth|checking threshold|0.9|a positive number|specifies the fraction of rate data (lowest %) that can be ignored during quality checking for spiking
-spkth|spiking threshold|0.9|a positive number|specifies the fraction a potential 'spike' must recover in order to be treated and removed as an actual 'spike'; not applied to precipitation
-strth|streaking threshold|2|a positive integer|specifies the minimum number of consecutive identical values to be treated and removed as a 'streak'; not applied to precipitation
-stkth|sticking threshold|4|a positive integer|specifies the number of non-consecutive values over which to check for a potential 'stick'; not applied to precipitation
-rp|return period|1000|a positive number|specifies the return period in years above which all values should be removed from the dataset as 'outliers' or 'unrepresentative' values; not yet released; only applied to precipitation
+## Standard CLI Options & Environment Variables
 
-## IMPUTE CONTROL ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-im|impute method|DEFAULT|see 'mice' help|specifies the method to use for those imputation models which are not restricted by WEPPCLIFF; the default is to use the original imputation model design for WEPPCLIFF
-io|iteration override|100|a positive integer|a maximum number of iterations to use for imputation; WEPPCLIFF will  never use less than 10 iterations ; the default number of iterations used is determined by the ratio of present data to missing data
-qi|quick impute|off (absent)|flag present|when present, use the fastest imputation settings that remain minimally sufficient
-iv|impute verbosity|off (absent)|flag present|when present, print imputation progress (helpful for large gaps)
-pm|pymice imputation|off (absent)|flag present|when present with -id, gap filling uses the PyMICE FCS engine (quickpred + midastouch/cart); when absent, uses legacy cluster-wise mean imputation (Python extension; not in R WEPPCLIFF)
-ns|nonstationary imputation|off (absent)|flag present|when present, add year-block predictors so multivariate relationships may shift across multi-year records (Python extension)
-kg|koppen-geiger zone|AUTO|AUTO / Cfa / BSk / Am / Dfb / …|Köppen–Geiger climate zone for regional prior fallback when local data are sparse; AUTO infers from latitude (Python extension)
-st|storm template sub-daily|off (absent)|flag present|when present with -pm, sub-daily precipitation gaps are filled via storm-template donor resampling (preserves spacing for EI); when absent, uses row-wise FCS (Python extension)
-jm|jomo multivariate block|off (absent)|flag present|when present with -pm, use multivariate JOMO/PAN block for coupled daily weather instead of scatter FCS (Python extension)
-gf|gap-fill engine|legacy|legacy / phigi|legacy uses staged PyMICE gap filling (default); phigi uses the physics-informed hierarchical pipeline (L0–L6): weather-type clusters, τ-based solar radiation, directed daily imputation, hurdle precipitation, storm-template sub-daily imputation, and an imputation report
-tauqc|tau QC threshold|auto|auto / positive number|cloud transmittance QC bounds for PHIGI solar radiation; auto uses 0.05–1.15
-ir|imputation report|off (absent)|flag present|when present with -gf phigi, writes Export/Imputation-Report.json summarizing PHIGI layers, strategies, and confidence tier
+| Option | Argument | Description |
+|---|---|---|
+| `-h`, `--help` | — | Print usage summary and flag reference, then exit `0`. |
+| `-V`, `--version` | — | Print `WEPPCLIFF <version>`, then exit `0`. |
+| `-q`, `--quiet` | — | Suppress banner, argument table, and console status output (errors still go to stderr). |
+| `--no-banner` | — | Suppress the ASCII logo and license text while keeping normal progress output. |
+| `--config` | `<file.toml>` | Load defaults from a TOML file (flat keys or `[weppcliff]` table). Explicit CLI flags override file values. |
+| `--seed` | `<int>` | Set random number seed for reproducible gap filling (default: `42`). |
+| `--log-file` | `<path>` | Write console stdout/stderr to `<path>` (parent directories created automatically). |
 
-## DATETIME CONTROL ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-tz|time zone|GMT|an OlsonNames() time zone|specifies the time zone to set for the system environment (will change back to default after program executes)
-sdt|start datetime|first datetime|a datetime|specifies the start time to which data will be trimmed; if -sm is 1 the data will be trimmed to the first calendar year >= -sdt; if -sm is 2 the data will be trimmed to -sdt exactly
-edt|end datetime|last datetime|a datetime|specifies the end time to which data will be trimmed; if -sm is 1 the data will be trimmed to the first calendar year <= -edt; if -sm is 2 the data will be trimmed to -edt exactly
-rtb|round time bounds|M|M / D / H / F|rounds the start and end of complete data to the beginning and ending of the first and last month (M), day (D), hour (H), or does not round (F); this exists to make sure that virtually complete years are not wasted
-ipb|ignore precipitation bounds|off (absent)|flag present|when present, exclude the precipitation timeseries when determining trim bounds
-dtf1|datetime format 1|%Y-%m-%d %H:%M:%S|an R datetime format string|the datetime (or date) format used to process precipitation data; see R Help for more information on formatting options; the default is in the format YYYY-MM-DD HH:MM:SS
-dtf2|datetime format 2|dtf1|an R datetime format string|the datetime (or date) format used to process alternative data; see R Help for more information on formatting options; the default is the same as that of precipitation data
-dtf3|datetime format 3|dtf1|an R datetime format string|the datetime (or date) format used to process daily data; see R Help for more information on formatting options; the default is the same as that of precipitation data
+**Environment variable:** Set `WEPPCLIFF_ACCEPT_LICENSE=1` (or `y`, `yes`, `true`) to accept the license agreement non-interactively (equivalent to `-la y`).
 
-## CLIGEN FORMAT CONTROL ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-cv|CLIGEN version|0.0|F / 0.0 / 4.3 / 5.3|when performing standalone precipitation analyses, use 'F' (quality checking, gap filling, and .cli file creation are not supported in this mode); when creating .cli files from precipitation and other climate information, generally this should be 0.0 because observed data is not from CLIGEN, but the option exists to change this for some WEPP applications only the most common versions (4.3 and 5.3) are supported now
-sm|simulation mode|1|1 / 2|determines whether WEPPCLIFF should create a continuous CLI file (1) or an event-wise CLI file (2); this can be for a single storm or a series of storms, but this mode has not yet been validated with WEPP
-bf|breakpoint format|1|0 / 1|determines whether WEPPCLIFF output should be written identical to 'ip-tp' format, daily CLIGEN output (0) or in breakpoint format (1); daily ip and tp calculations differ from similar variables in WEPPCLIFF dataframes (i.e., these are not interchangeable)
-wi|wind information|1|0 / 1|determines whether wind information should be used (1) in the CLI file or ignored (0); this is only relevant for WEPP and has no impact on the WEPPCLIFF program execution
+### Example `job.toml`
 
-## OPTIMIZATION ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-mp|multiprocessing|T|T / F / # of cores|determines whether or not stations (when there are more than 1) will be processed in parallel; it is automatically disabled for 1 station since not much time would be saved; cores will be determined automatically if not specified directly. (Not a pure boolean flag: still takes ``t``, ``f``, or a core count.)
+```toml
+[weppcliff]
+accept_license = true
+no_banner = true
+seed = 42
+f = "ASOS_BPT_KMQE.csv"
+fn = "KMQE_phigi"
+qc = true
+id = true
+pm = true
+st = true
+gf = "phigi"
+ir = true
+ed = 1
+```
 
-## DEVELOPER ARGUMENTS:
-**FLAG**|**NAME**|**DEFAULT**|**OPTIONS**|**DESCRIPTION**
------|-----|-----|-----|-----
-prof|profile code|off (absent)|flag present|when present, initiate profiling and write profiles
-pint|profile interval|0.02|a positive number|specifies the time interval to use when profiling code
-mepr|profile memory|off (absent)|flag present|when present, include memory profiling
-gcpr|profile garbage collection|off (absent)|flag present|when present, include garbage collection profiling
-lnpr|profile lines|off (absent)|flag present|when present, include line profiling
-warn|show warnings|off (absent)|flag present|when present, print warnings
-verb|verbosity|off (absent)|flag present|when present, print additional execution progress reports
+### Exit Codes
 
-## BOOLEAN FLAGS (presence / absence)
+| Code | Meaning |
+|---|---|
+| `0` | Success (or `--help` / `--version`). |
+| `1` | Runtime error, invalid input data, or CLI validation failure. |
+| `2` | Invalid CLI option, unknown TOML config key, or missing config file. |
 
-For pure on/off flags listed with options **flag present**, the flag is **true when it appears on the command line** and **false when omitted**. Do not pass ``t`` or ``f`` values (legacy ``-qc t`` is still accepted as true; ``-qc f`` is treated as present and therefore true—omit the flag for false).
+---
 
-Examples: ``-qc -id -pm -st -verb`` enables QC, gap fill with PyMICE + storm templates, and verbosity.
+## Input Data Schema
+
+WEPPCLIFF accepts `.csv`, `.tsv`, delimited `.txt` (via `-delim`), or existing CLIGEN `.cli` files.
+
+### Required / Supported Columns
+
+| Column | Group | Units (Metric `-u m` / English `-u e`) | Notes |
+|---|---|---|---|
+| `STATION` | Metadata | text | Station name (first row); used when `-fn station`. |
+| `LAT`, `LON` | Metadata | decimal degrees | Station coordinates (used for solar astronomy & Köppen fallback). |
+| `ELEV` | Metadata | m / ft | Station elevation. |
+| `DT_1` | Precip | timestamp (`-dtf1`, default `%Y-%m-%d %H:%M:%S`) | End timestamp of each precipitation interval. ISO `T`/`Z` tokens are normalized automatically. |
+| `PRECIP` | Precip | mm / in | Incremental (default) or cumulative (with `-cp`) precipitation depth. |
+| `DT_2` | Alt weather | timestamp (`-dtf2`) | Optional sub-daily temperature/humidity timestamp (enabled via `-alt`). |
+| `AIR_TEMP`, `REL_HUM` | Alt weather | °C / °F, % | Optional sub-daily air temp and relative humidity (`-alt`). |
+| `DT_3` | Daily weather | timestamp (`-dtf3`) | Daily weather date/timestamp. |
+| `MAX_TEMP`, `MIN_TEMP`, `DP_TEMP` | Daily weather | °C / °F | Daily max, min, and dew point temperature. |
+| `SO_RAD` | Daily weather | Langleys/day (cal/cm²/d) | Daily solar radiation. |
+| `W_VEL`, `W_DIR` | Daily weather | m/s / mph, degrees | Daily wind speed and direction (0–360°). |
+
+### Missing Values & Breakpoint vs. Regular-Interval Files
+- Missing numeric values may be blank, `NA`, `NaN`, or `-99999`.
+- **Regular-interval files** (e.g., 15-minute QPCP with explicit `0` rows on dry days): WEPPCLIFF 2.1 snapshots observed dry vs. wet days before filtering zeros so missing/outage days are distinguished from true dry days (three-state `EVENT`).
+- **Breakpoint-only files** (e.g., `ASOS_BPT_KMQE.csv`, which omit dry days by format): WEPPCLIFF automatically falls back to legacy 0/1 `EVENT` with calendar-month Poisson-Gamma outage detection so observed dry days are never misclassified as missing.
+
+---
+
+## Pipeline Flags Reference
+
+### Boolean Flag Semantics
+Pure on/off flags marked **flag present** below are **true when present** on the command line and **false when omitted**. Legacy `-flag t` is accepted; to disable a boolean flag, omit it.
+
+### Installation Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-fr` | First Run | off | flag present | Install Python dependencies from `requirements.txt` and exit. |
+| `-la` | License Agreement | prompt | `y` / `n` | Acknowledge license agreement non-interactively (`-la y` or `WEPPCLIFF_ACCEPT_LICENSE=1`). |
+
+### Input / Output Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-d` | Input Directory | `./Input` | directory path | Directory containing input files. |
+| `-o` | Output Directory | `./Output` | directory path | Destination directory for generated `.cli` files. |
+| `-e` | Export Directory | `./Export` | directory path | Destination directory for exported tables, archives, and `Imputation-Report.json`. |
+| `-p` | Plot Directory | `./Plots` | directory path | Destination directory for plots (`-pd`). |
+| `-f` | Input Filename | all files in `-d` | `.csv`, `.tsv`, `.txt`, `.cli` | Single input file (relative to `-d` or absolute path). |
+| `-fn` | Output Filename | `station` | string | Base name for output files; `station` uses input `STATION` metadata. |
+| `-delim` | File Delimiter | space | character/string | Field delimiter for `.txt` inputs. |
+| `-fsp` | File Search Pattern | none | regex | Filter filenames in `-d` when `-f` is omitted. |
+| `-isc` | Ignore Search Case | off | flag present | Case-insensitive matching for `-fsp`. |
+| `-rs` | Recursive Search | off | flag present | Search subdirectories under `-d`. |
+
+### Functionality Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-u` | Unit Conversion | `m` | `m [vars]` / `e [vars]` | Input unit system (`m` Metric, `e` English) optionally followed by exception column names. |
+| `-qc` | Quality Check | off | flag present | Run physical and empirical quality control checks. |
+| `-id` | Impute Missing Data | off | flag present | Run gap filling on missing weather and precipitation data. |
+| `-pd` | Plot Data | off | flag present | Generate diagnostic plots under `-p`. |
+| `-ed` | Export Data | `0` | `0`–`6` | `0` none; `1` archive + all CSVs; `2` binary archive only; `3`–`6` specific CSVs (precip, daily, storm, breakpoints). |
+| `-ef` | Export Format | `npz` | `npz` / `parquet` | Binary archive format for `-ed 1`/`2` (`parquet` requires `pyarrow`). |
+| `-alt` | Use Alternative Data | off | flag present | Compute daily min/max/dew-point from `DT_2`/`AIR_TEMP`/`REL_HUM`. |
+
+### Precipitation Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-pmd` | Preserve Missing Data | off | flag present | Propagate `NA` through aggregations instead of ignoring missing entries. |
+| `-cp` | Cumulative Precipitation | off | flag present | Treat input `PRECIP` as cumulative and convert to incremental depths. |
+| `-pi` | Precipitation Interval | `f` | `f` / positive minutes | Fixed-interval gauge duration in minutes (`f` = breakpoint input). |
+| `-ai` | Aggregation Interval | `f` | `f` / divisor of `1440` | Aggregate breakpoints to coarser regular interval in minutes. |
+| `-ei` | Calculate Erosion Indices | off | flag present | Compute kinetic energy (KE) and EI30 erosion indices. |
+| `-ee` | Energy Equation(s) | `R2` | `ALL`, `ARS`, `MM`, `BF`, `AH282`, `AH537`, `AH703`, `R2`, `USER <expr>` | Kinetic energy equation(s); `USER` accepts a Python expression in intensity `i`. |
+
+### Storm Control Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-sid` | Storm Identifier | `1` | integer `>= 1` | Target storm ID for single-storm mode (`-sm 2`). |
+| `-tth` | Storm Separation Time Threshold | `6.0` | positive hours | Dry gap threshold separating storms. |
+| `-dth` | Storm Separation Depth Threshold | `1.27` | positive mm | Minimum rainfall depth within `-tth` to keep storms connected. |
+| `-os` | Omit Storms | off | flag present | Exclude storms shallower than `-sod` from KE/EI summaries. |
+| `-sod` | Storm Omission Depth | `0.5` | positive inches | Minimum storm depth (inches; converted automatically for metric runs) when `-os` is active. |
+
+### Quality Control Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-qcop` | Quality Checking Option | `b` | `b` / `p` / `e` | `p` physical bounds, `e` empirical checks, `b` both. |
+| `-chkth` | Checking Threshold | `0.9` | `(0, 1)` | Lower quantile of rate-of-change ignored during spike detection. |
+| `-spkth` | Spiking Threshold | `0.9` | `(0, 1)` | Recovery fraction required to flag a non-precip spike. |
+| `-strth` | Streaking Threshold | `2.0` | positive integer | Consecutive identical values threshold for streaking. |
+| `-stkth` | Sticking Threshold | `4.0` | positive integer | Non-consecutive repeated values threshold for sticking. |
+| `-rp` | Return Period | `1000` | positive years | Precipitation extreme-value return period filter. |
+
+### Impute Control Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-im` | Impute Method | `DEFAULT` | PyMICE method name | Override default PyMICE imputation method (`midastouch` / `cart`). |
+| `-io` | Iteration Override | `100` | integer `>= 10` | Maximum MICE iteration cap. |
+| `-qi` | Quick Impute | off | flag present | Use faster iteration settings. |
+| `-iv` | Impute Verbosity | off | flag present | Print per-iteration PyMICE diagnostics. |
+| `-pm` | PyMICE Imputation | off | flag present | Use PyMICE FCS engine instead of simple cluster means. |
+| `-ns` | Nonstationary Imputation | off | flag present | Include year-block predictors for multi-decade nonstationary trends. |
+| `-kg` | Köppen-Geiger Zone | `AUTO` | `AUTO` or zone code (`Dfb`, `Cfa`, `BSk`, …) | Climate zone for regional priors (`AUTO` infers from station coordinates). |
+| `-st` | Storm Template Sub-Daily | off | flag present | Use donor storm-template resampling to preserve sub-daily intensity / EI30. |
+| `-jm` | JOMO Multivariate Block | off | flag present | Use multivariate JOMO/PAN block imputation for coupled daily weather. |
+| `-gf` | Gap-Fill Engine | `legacy` | `legacy` / `phigi` | `legacy` staged PyMICE; `phigi` hierarchical L0–L6 physical/statistical pipeline. |
+| `-tauqc` | Tau QC Threshold | `auto` | `auto` / positive float | Clear-sky solar transmittance bounds for PHIGI (`auto` = `0.05`–`1.15`). |
+| `-ir` | Imputation Report | off | flag present | Write `Export/Imputation-Report.json` with layer diagnostics and SHA-256 run provenance. |
+
+### Datetime Control Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-tz` | Time Zone | `GMT` | IANA time zone | Process time zone (`TZ` env var). |
+| `-sdt` | Start Datetime | `start` | `start` or timestamp | Start bound for trimming (`-dtf1` format). |
+| `-edt` | End Datetime | `end` | `end` or timestamp | End bound for trimming (`-dtf1` format). |
+| `-rtb` | Round Time Bounds | `m` | `m` / `d` / `h` / `f` | Rounding granularity for full calendar years (`m` month, `d` day, `h` hour, `f` exact). |
+| `-ipb` | Ignore Precipitation Bounds | off | flag present | Exclude precipitation timestamps when calculating trim bounds. |
+| `-dtf1` | Precipitation Datetime Format | `%Y-%m-%d %H:%M:%S` | Python `strftime` format | Format for `DT_1` (and default for `-dtf2`/`-dtf3`). |
+| `-dtf2` | Alternative Data Datetime Format | `-dtf1` | Python `strftime` format | Format for `DT_2`. |
+| `-dtf3` | Non-Precipitation Datetime Format | `-dtf1` | Python `strftime` format | Format for `DT_3`. |
+
+### CLIGEN File Format Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-cv` | CLIGEN Version | `0.0` | `f`, `0.0`, `4.3`, `5.3` | Header version (`f` disables `.cli` generation for precip-only runs). |
+| `-sm` | Simulation Mode | `1` | `1` / `2` | `1` continuous simulation; `2` single-storm event. |
+| `-bf` | Breakpoint Format | `1` | `0` / `1` | `1` sub-daily breakpoint format; `0` daily CLIGEN (`ip`/`tp`) format. |
+| `-wi` | Wind Information | `1` | `0` / `1` | Include (`1`) or ignore (`0`) wind information flag in WEPP header. |
+| `-ctr` | CLI Trust Groups | `all` | `all`, `none`, or comma list (`meta,monthly,daily,precip,storm,bps`) | Sections trusted when reading an existing `.cli` input file. |
+| `-cow` | CLI Overwrite Groups | `none` | `none`, `all`, or comma list | Sections to discard/recompute when reading an existing `.cli` input file. |
+
+### Optimization & Developer Arguments
+| Flag | Name | Default | Options | Description |
+|---|---|---|---|---|
+| `-mp` | Multiprocessing | `t` | `t` / `f` / integer cores | Parallel worker setting for multi-station batches. |
+| `-prof` | Profile Code | off | flag present | Enable profiler hooks. |
+| `-pint` | Profile Interval | `0.02` | positive seconds | Profiler sampling interval. |
+| `-mepr` | Profile Memory | off | flag present | Enable memory profiling flag. |
+| `-gcpr` | Profile Garbage Collection | off | flag present | Enable GC profiling flag. |
+| `-lnpr` | Profile Lines | off | flag present | Enable line profiling flag. |
+| `-warn` | Show Warnings | off | flag present | Print runtime warnings. |
+| `-verb` | Verbosity | off | flag present | Print stage-by-stage execution progress. |
+| `-fcs` | Fill Climatology Start Year | empty | `YYYY` | Start year of reference climatology window for two-pass gap filling. |
+| `-fce` | Fill Climatology End Year | empty | `YYYY` | End year of reference climatology window for two-pass gap filling. |
+
+---
+
+## Reproducibility & Provenance
+
+When running PHIGI gap filling with `-ir` (or `-verb`), WEPPCLIFF writes `Imputation-Report.json` into the export directory containing:
+- Layer execution trace, strategies applied, confidence tier, and per-variable imputed counts.
+- A `provenance` object recording `weppcliff_version`, `timestamp_utc`, `cli_args`, `seed`, `config_file`, `input_file`, `input_sha256`, `python_version`, `platform`, and installed scientific dependency versions.
+
+---
+
+## Troubleshooting & FAQ
+
+- **Program waits on startup in a script/CI:** Pass `-la y`, set `accept_license = true` in your `--config` TOML file, or set `WEPPCLIFF_ACCEPT_LICENSE=1`.
+- **`--config` fails with `Unknown key(s)`:** Check flag spelling against `weppcliff --help` (keys match flag names without the leading `-`, plus `seed`, `quiet`, `no_banner`, `log_file`, `accept_license`).
+- **Offline / firewalled installation:** Build a wheelhouse on an internet-connected machine (`Installer/build_offline_bundle.ps1` or `.sh`), copy `wheelhouse/` alongside the repository, and run `Installer/Install.bat --locked` (or `sh Installer/Install.sh --locked`).
+- **Validation error on `.cli` output (`CLIValidationError`):** Run with `-verb` to inspect the written `.cli.invalid` file; WEPPCLIFF validates breakpoint monotonicity, non-decreasing cumulative depth, `<= 24.000` h bounds, and Rule 7 physical header bounds before writing the final `.cli`.
