@@ -164,7 +164,14 @@ def _lognormal_mean(values: NDArray[np.float64]) -> float:
     logv = np.log(pos)
     mu = float(np.mean(logv))
     sigma = float(max(np.std(logv), 1e-3))
-    return float(np.exp(mu + 0.5 * sigma * sigma))
+    exponent = mu + 0.5 * sigma * sigma
+    if exponent > 700.0:
+        return float(np.mean(pos))
+    est = float(np.exp(exponent))
+    max_obs = float(np.max(pos))
+    if not np.isfinite(est) or est > max_obs:
+        return float(np.mean(pos))
+    return est
 
 
 def _gamma_mean(values: NDArray[np.float64]) -> float:
@@ -236,7 +243,7 @@ def impute_event_occurrence(
         else:
             base = _month_wet_rate(event, months, month=month)
             p = _wet_probability(base_rate=base, tau=float(tau[idx]), prev_wet=prev_wet)
-        event[idx] = 1.0 if p >= 0.5 or gen.random() < p else 0.0
+        event[idx] = 1.0 if gen.random() < p else 0.0
         n_filled += 1
 
     out["EVENT"] = event
@@ -341,26 +348,27 @@ def impute_wet_event_characteristics(
     ):
         if col not in out.columns:
             continue
-        vals = pd.to_numeric(out[col], errors="coerce").to_numpy(dtype=np.float64, copy=True)
-        need = ~np.isfinite(vals)
+        orig = pd.to_numeric(out[col], errors="coerce").to_numpy(dtype=np.float64, copy=True)
+        vals = orig.copy()
+        need = ~np.isfinite(orig)
         if col == "BPS":
-            need |= vals <= 0
+            need |= orig <= 0
         for idx in np.where(need)[0]:
             if col == "PRECIP":
                 loc = (
-                    np.isfinite(vals)
+                    np.isfinite(orig)
                     & (clusters == clusters[idx])
                     & (seasons == int(seasons[idx]))
-                    & (vals > 0)
+                    & (orig > 0)
                 )
                 if int(loc.sum()) < _MIN_DONORS:
-                    loc = np.isfinite(vals) & (seasons == int(seasons[idx])) & (vals > 0)
-                fill = _lognormal_mean(vals[loc]) if loc.any() else float("nan")
+                    loc = np.isfinite(orig) & (seasons == int(seasons[idx])) & (orig > 0)
+                fill = _lognormal_mean(orig[loc]) if loc.any() else float("nan")
                 if not np.isfinite(fill):
-                    fill = _gamma_mean(vals[loc]) if loc.any() else float("nan")
+                    fill = _gamma_mean(orig[loc]) if loc.any() else float("nan")
             else:
                 fill = _cluster_donor_stat(
-                    vals,
+                    orig,
                     clusters,
                     seasons,
                     cid=clusters[idx],

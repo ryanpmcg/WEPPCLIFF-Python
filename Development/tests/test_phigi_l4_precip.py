@@ -133,3 +133,47 @@ def test_impute_precip_hurdle_orchestrator() -> None:
     orig_wet = pcp["PRECIP"].to_numpy() > 0
     enforced = dry & ~orig_wet
     assert (pcp_out.loc[enforced, "PRECIP"].fillna(0) == 0).all()
+
+
+def test_impute_wet_event_characteristics_does_not_diverge_on_long_gap() -> None:
+    """Imputed precip must not feed back into donor pool and diverge."""
+    obs_p = np.array([0.2, 0.5, 1.0, 2.5, 5.0, 12.0, 25.0, 40.0] * 3, dtype=float)
+    n_obs = len(obs_p)
+    n_miss = 500
+    ymds = [f"201904{(i % 28) + 1:02d}" for i in range(n_obs + n_miss)]
+    eve = pd.DataFrame(
+        {
+            "YYYYMMDD": ymds,
+            "CLUSTER": np.full(n_obs + n_miss, 21.0),
+            "BPS": np.concatenate([np.full(n_obs, 3.0), np.full(n_miss, np.nan)]),
+            "ELEN": np.concatenate([np.full(n_obs, 1.0), np.full(n_miss, np.nan)]),
+            "PRECIP": np.concatenate([obs_p, np.full(n_miss, np.nan)]),
+        }
+    )
+    out = impute_wet_event_characteristics(eve, lat_deg=42.0)
+    filled = out["PRECIP"].iloc[n_obs:].to_numpy(dtype=float)
+    assert np.isfinite(filled).all()
+    assert filled.max() <= obs_p.max()
+    assert np.allclose(filled, filled[0])
+
+
+def test_impute_event_occurrence_bernoulli_when_p_above_half() -> None:
+    """p >= 0.5 must sample Bernoulli(p), not deterministically force all 1.0."""
+    rng = np.random.default_rng(7)
+    n = 400
+    dates = pd.date_range("2019-01-01", periods=n, freq="D")
+    ymd = pd.Series(dates.strftime("%Y%m%d"))
+    event = (rng.random(n) < 0.65).astype(float)
+    event[200:] = np.nan
+    var = pd.DataFrame(
+        {
+            "CLUSTER": np.ones(n),
+            "SO_RAD": np.full(n, 250.0),
+            "EVENT": event,
+        }
+    )
+    out = impute_event_occurrence(
+        var, ymd, lat_deg=40.0, elev_m=100.0, rng=np.random.default_rng(123)
+    )
+    filled = out["EVENT"].iloc[200:].to_numpy(dtype=float)
+    assert (filled == 0.0).any() and (filled == 1.0).any()
