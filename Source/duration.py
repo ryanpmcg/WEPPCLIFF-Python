@@ -20,7 +20,9 @@ def create_duration_data(
     config.verbose("Analyzing data intervals...")
     config.ensure_datetime_formats()
     if 1 in data:
-        data.observed_precip_ymd = snapshot_observed_precip_days(data.slot_df(1))
+        data.observed_precip_ymd = snapshot_observed_precip_days(
+            data.slot_df(1), dtf=config.dtf1
+        )
 
     dt_list = ["DT_1", "DT_2", "DT_3"]
     dtf_list = [config.dtf1, config.dtf2, config.dtf3]

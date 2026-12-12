@@ -289,43 +289,94 @@ OBSERVED_SLOT_FRACTION = 90.0 / 96.0
 SPARSE_DAY_SLOT_MAX = 48
 
 
+# Minimum fraction of observed days that must be dry to treat a sparse-only
+# slot-1 file as recording explicit dry days (vs. a wet-only breakpoint file).
+SPARSE_DRY_MIN_FRACTION = 0.10
+SPARSE_BREAKPOINT_DETECT_MIN_DAYS = 30
+
+
 def snapshot_observed_precip_days(
     precip_df: pd.DataFrame,
     *,
+    dtf: str | None = None,
     min_frac: float = OBSERVED_SLOT_FRACTION,
     sparse_slot_max: int = SPARSE_DAY_SLOT_MAX,
 ) -> set[str]:
     """YYYYMMDD set for days that were actually in the 15-min/breakpoint file.
 
     Call on slot 1 *before* duration drops all-zero dry days. A regular 15-min
-    day must have enough valid (non-NaN) slots; a sparse breakpoint day is
-    observed if it has at least one valid value.
+    day must have enough valid (non-NaN) slots; a sparse day is observed if it
+    has at least one valid value.
+
+    Breakpoint-only files omit dry days by format (only wet days and occasional
+    midnight starter zeros appear in slot 1). When a multi-day file has no
+    regular-interval dry days and fewer than ``SPARSE_DRY_MIN_FRACTION`` of
+    present days are dry, return an empty set so ``assign_daily_event`` uses
+    legacy 0/1 + calendar-month outage detection instead of marking every dry
+    day as missing.
     """
     if precip_df is None or precip_df.empty or "DT_1" not in precip_df.columns:
         return set()
-    dt = pd.to_datetime(precip_df["DT_1"], errors="coerce")
+    raw_dt = precip_df["DT_1"]
+    if pd.api.types.is_datetime64_any_dtype(raw_dt):
+        dt = pd.to_datetime(raw_dt, errors="coerce")
+    else:
+        dt_series = (
+            raw_dt.astype(str)
+            .str.replace("T", " ", regex=False)
+            .str.replace("Z", "", regex=False)
+            .str.strip()
+        )
+        if dtf:
+            dt = pd.to_datetime(dt_series, format=dtf, errors="coerce")
+            if dt.isna().all():
+                dt = pd.to_datetime(dt_series, errors="coerce")
+        else:
+            dt = pd.to_datetime(dt_series, errors="coerce")
     ymd = dt.dt.strftime("%Y%m%d")
     if "PRECIP" in precip_df.columns:
         precip = pd.to_numeric(precip_df["PRECIP"], errors="coerce")
     else:
         precip = pd.Series(np.zeros(len(precip_df), dtype=np.float64))
-    tmp = pd.DataFrame({"YYYYMMDD": ymd, "valid": precip.notna().to_numpy()})
+    p_arr = precip.to_numpy(dtype=np.float64)
+    tmp = pd.DataFrame(
+        {
+            "YYYYMMDD": ymd,
+            "valid": np.isfinite(p_arr),
+            "wet": np.isfinite(p_arr) & (p_arr > 0),
+        }
+    )
     tmp = tmp[tmp["YYYYMMDD"].notna() & (tmp["YYYYMMDD"] != "NaT")]
     if tmp.empty:
         return set()
     stats = tmp.groupby("YYYYMMDD", sort=False).agg(
         n=("valid", "size"),
         n_valid=("valid", "sum"),
+        n_wet=("wet", "sum"),
     )
     observed: set[str] = set()
+    n_obs_dry = 0
+    n_regular_dry = 0
     for day, row in stats.iterrows():
         n = int(row["n"])
         n_valid = int(row["n_valid"])
+        is_dry = int(row["n_wet"]) == 0
         if n <= sparse_slot_max:
             if n_valid >= 1:
                 observed.add(str(day))
+                if is_dry:
+                    n_obs_dry += 1
         elif n_valid / n >= min_frac:
             observed.add(str(day))
+            if is_dry:
+                n_obs_dry += 1
+                n_regular_dry += 1
+    if (
+        len(observed) >= SPARSE_BREAKPOINT_DETECT_MIN_DAYS
+        and n_regular_dry == 0
+        and (n_obs_dry / len(observed)) < SPARSE_DRY_MIN_FRACTION
+    ):
+        return set()
     return observed
 
 
@@ -336,7 +387,9 @@ def assign_daily_event(
 ) -> pd.Series:
     """Three-state daily EVENT: 1 wet, 0 observed dry, NA missing.
 
-    When *observed_ymd* is None, NA precip is treated as dry (legacy 0/1).
+    When *observed_ymd* is None or empty, NA precip is treated as dry (legacy
+    0/1). Days with positive observed precipitation always get ``1.0`` even if
+    partial-day slot counts excluded them from *observed_ymd*.
     """
     p = pd.to_numeric(precip, errors="coerce")
     ymd = as_yyyymmdd_strings(yyyymmdd)
@@ -348,6 +401,6 @@ def assign_daily_event(
         return pd.Series(np.where(wet, 1.0, 0.0), dtype=np.float64)
     obs = np.array([str(d) in observed_ymd for d in ymd], dtype=bool)
     event = np.full(n, np.nan, dtype=np.float64)
-    event[obs & wet] = 1.0
     event[obs & ~wet] = 0.0
+    event[wet] = 1.0
     return pd.Series(event, dtype=np.float64)

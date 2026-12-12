@@ -317,3 +317,49 @@ def test_snapshot_observed_precip_days_requires_enough_valid_slots() -> None:
     observed = snapshot_observed_precip_days(df)
     assert "20000101" in observed
     assert "20000102" not in observed
+
+
+def test_snapshot_observed_precip_days_breakpoint_only_returns_empty() -> None:
+    """Breakpoint-only files omit dry days; must fall back to legacy 0/1 EVENT."""
+    from Source.missing_precip import assign_daily_event, snapshot_observed_precip_days
+
+    rows = []
+    wet_dates = pd.date_range("2000-01-01", periods=50, freq="3D")
+    for d in wet_dates:
+        rows.append({"DT_1": d + pd.Timedelta(hours=10), "PRECIP": 0.0})
+        rows.append({"DT_1": d + pd.Timedelta(hours=10, minutes=15), "PRECIP": 2.5})
+    # One stray midnight starter zero on a dry eve (like ASOS_BPT_KMQE).
+    rows.append({"DT_1": pd.Timestamp("2000-01-02 23:55:00"), "PRECIP": 0.0})
+    observed = snapshot_observed_precip_days(pd.DataFrame(rows))
+    assert observed == set()
+
+    ymd = pd.Series(["20000101", "20000102", "20000103"])
+    precip = pd.Series([2.5, np.nan, np.nan])
+    event = assign_daily_event(precip, ymd, observed)
+    assert event.tolist() == [1.0, 0.0, 0.0]
+
+
+def test_snapshot_observed_precip_days_honors_custom_dtf() -> None:
+    from Source.missing_precip import snapshot_observed_precip_days
+
+    df = pd.DataFrame(
+        {
+            "DT_1": ["15/06/2001 08:00:00", "15/06/2001 08:15:00"],
+            "PRECIP": [0.0, 1.2],
+        }
+    )
+    observed = snapshot_observed_precip_days(df, dtf="%d/%m/%Y %H:%M:%S")
+    assert observed == {"20010615"}
+
+
+def test_assign_daily_event_keeps_wet_day_even_if_partial_slots() -> None:
+    from Source.missing_precip import assign_daily_event
+
+    ymd = pd.Series(["20000101", "20000102", "20000103"])
+    precip = pd.Series([4.0, np.nan, np.nan])
+    # 20000101 excluded from observed_ymd due to partial slots, but still recorded rain.
+    observed = {"20000102"}
+    event = assign_daily_event(precip, ymd, observed)
+    assert event.tolist()[0] == 1.0
+    assert event.tolist()[1] == 0.0
+    assert np.isnan(event.tolist()[2])
