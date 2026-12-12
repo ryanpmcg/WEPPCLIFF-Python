@@ -94,12 +94,12 @@ def load_input_file(f: str | Path, config: "WeppcliffConfig") -> pd.DataFrame:
     dtype = {"DT_1": str, "DT_2": str, "DT_3": str}
 
     if tsv:
-        frame = pd.read_csv(path, sep="\t", dtype=dtype, low_memory=False)
+        frame = pd.read_csv(path, sep="\t", dtype=dtype, encoding="utf-8-sig", low_memory=False)
     elif csv:
-        frame = pd.read_csv(path, dtype=dtype, low_memory=False)
+        frame = pd.read_csv(path, dtype=dtype, encoding="utf-8-sig", low_memory=False)
     else:
         sep = config.delim if config.delim else " "
-        read_kwargs = dict(sep=sep, dtype=dtype, low_memory=False)
+        read_kwargs = dict(sep=sep, dtype=dtype, encoding="utf-8-sig", low_memory=False)
         if len(sep) == 1:
             frame = pd.read_csv(path, **read_kwargs)
         else:

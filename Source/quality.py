@@ -244,14 +244,20 @@ def run_precip_checks(
     data: WeppcliffData,
     config: WeppcliffConfig,
 ) -> WeppcliffData:
-    """Impose precipitation QC checks (R ``run_precip_checks``)."""
+    """Impose precipitation QC checks (R ``run_precip_checks`` + physical limits)."""
     df = data.slot_df(5)
+    if df.empty or "PRECIP" not in df.columns:
+        return data
+    qcop = config.qcop.upper()
     var_vec = df["PRECIP"].to_numpy(dtype=float)
-    if config.qcop.upper() in ("B", "E"):
-        qc_col = "PRECIP_QC" if "PRECIP_QC" in df.columns else None
-        qcr = df[qc_col].to_numpy(dtype=object) if qc_col else np.array(["PASS"] * len(df), dtype=object)
-        df["PRECIP_QC"] = return_period_test(var_vec, qcr, config.rp, "RARE")
-        data[5] = df
+    qc_col = "PRECIP_QC" if "PRECIP_QC" in df.columns else None
+    qcr = df[qc_col].to_numpy(dtype=object) if qc_col else np.array(["PASS"] * len(df), dtype=object)
+    if qcop in ("B", "P"):
+        qcr = extreme_limit_test(var_vec, qcr, I_UV_LIMS[0], I_LV_LIMS[0], "VALUE")
+    if qcop in ("B", "E"):
+        qcr = return_period_test(var_vec, qcr, config.rp, "RARE")
+    df["PRECIP_QC"] = qcr
+    data[5] = df
     return data
 
 

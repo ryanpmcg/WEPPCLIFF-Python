@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pandas as pd
 
 from Source.phigi.dates import coerce_yyyymmdd_series
@@ -88,12 +89,13 @@ def phigi_fit_weather_types(
             config.phigi_weather_types = WeatherTypeModel()
             return config.phigi_weather_types
 
+    base_seed = int(getattr(config, "seed", 42))
     model = fit_local_weather_types(
         panel,
         yyyymmdd,
         lat_deg=float(config.lat),
         elev_m=_station_elev_m(data),
-        rng=None,
+        rng=np.random.default_rng(base_seed + 10),
     )
     components = assign_weather_types(
         panel,
