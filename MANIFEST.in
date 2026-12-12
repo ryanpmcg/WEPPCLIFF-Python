@@ -1,4 +1,7 @@
 include LICENSE
+include COMMERCIAL_LICENSE.md
+include SECURITY.md
+include THIRD_PARTY_NOTICES.txt
 include README.md
 include CHANGELOG.md
 include pyproject.toml

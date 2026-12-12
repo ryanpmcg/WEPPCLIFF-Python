@@ -1,0 +1,46 @@
+WEPPCLIFF Third-Party Software and Data Notices
+===============================================
+
+WEPPCLIFF includes or depends on the following open-source software packages
+and public datasets. Each component remains subject to its respective license.
+
+Runtime Python Dependencies
+---------------------------
+- NumPy (https://numpy.org/)
+  License: BSD-3-Clause
+
+- pandas (https://pandas.pydata.org/)
+  License: BSD-3-Clause
+
+- SciPy (https://scipy.org/)
+  License: BSD-3-Clause
+
+- Matplotlib (https://matplotlib.org/)
+  License: PSF-based (Matplotlib License)
+
+- Numba / llvmlite (https://numba.pydata.org/)
+  License: BSD-2-Clause
+
+- scikit-learn / joblib / threadpoolctl (https://scikit-learn.org/)
+  License: BSD-3-Clause
+
+- python-dateutil (https://dateutil.readthedocs.io/)
+  License: Apache-2.0 / BSD-3-Clause
+
+- tzdata / pytz
+  License: Apache-2.0 / MIT
+
+- PyMICE (`pymice-fcs`, https://github.com/ryanpmcg/PyMICE)
+  Copyright (c) Ryan P. McGehee. Verify repository LICENSE for applicable terms;
+  commercial WEPPCLIFF agreements cover bundled PyMICE usage.
+
+Bundled Climatological Reference Data
+-------------------------------------
+- priors/koppen_grid_2deg.csv & priors/koppen_priors_v2.json
+  Derived Köppen-Geiger climate zone lookup grid and regional climatology priors
+  for automated climate-zone fallback (-kg AUTO).
+
+Optional Dependencies (not installed by default)
+------------------------------------------------
+- PyArrow (optional, for `-ef parquet`): Apache-2.0
+- pytest (development/testing only): MIT

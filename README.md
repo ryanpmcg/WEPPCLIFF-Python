@@ -71,6 +71,11 @@ Installer/  Autotest/
 weppcliff.py                         # CLI entry point
 ```
 
-## License
+## License & Commercial Distribution
 
-GPL-3.0-or-later — see [LICENSE](LICENSE).
+WEPPCLIFF Core is dual-licensed:
+
+- **Community / Open Source:** [GNU Affero General Public License v3.0 (AGPL-3.0-or-later)](LICENSE) — free for academic, agency, and open-source use.
+- **Commercial / OEM / Enterprise:** See [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) for commercial licensing (AGPL waiver for SaaS/OEM embedding, signed enterprise installers, commercial Pro tooling, and support SLAs). Contact: `ryanpmcgehee@gmail.com`.
+
+See also: [CHANGELOG.md](CHANGELOG.md) | [SECURITY.md](SECURITY.md) | [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) | [CLA.md](CLA.md).

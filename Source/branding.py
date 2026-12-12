@@ -24,19 +24,19 @@ ________________________________________________________________________________
 
 LICENSE = f"""
   WEPP Climate File Formatter (WEPPCLIFF) Version {__version__}
-  Copyright (c) 2023 Ryan P. McGehee
+  Copyright (c) 2020-2026 Ryan P. McGehee
 
-  This program is free software: you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation (GNU GPL v3.0).
+  Dual-licensed under:
+    1. GNU Affero General Public License v3.0 (AGPL-3.0-or-later), OR
+    2. WEPPCLIFF Commercial License (see COMMERCIAL_LICENSE.md).
 
   This program is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
+  GNU Affero General Public License or your Commercial License for details.
 
-  You should have received a copy of the GNU General Public License
-  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
   Please provide an appropriate citation in any published work as follows:
 
@@ -45,7 +45,7 @@ LICENSE = f"""
       Journal of Open Source Software. https://doi.org/10.21105/joss.02029
       Repository available at: https://github.com/ryanpmcg/WEPPCLIFF
 
-  Corresponding Author: R.P. McGehee
+  Corresponding Author & Commercial Licensing: R.P. McGehee
   E-mail: ryanpmcgehee@gmail.com"""
 
 
