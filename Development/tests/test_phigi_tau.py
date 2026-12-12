@@ -27,7 +27,7 @@ def _synthetic_panel(n: int = 120, *, lat: float = 40.0, seed: int = 0) -> pd.Da
     dates = pd.date_range("2019-01-01", periods=n, freq="D")
     ymd = dates.strftime("%Y%m%d")
     r_cs = clear_sky_series_langleys(ymd.tolist(), lat_deg=lat, elev_m=100.0)
-    tau = np.clip(0.45 + 0.15 * np.sin(2 * np.pi * dates.dayofyear / 365.25), 0.1, 0.95)
+    tau = np.clip(0.45 + 0.15 * np.sin(2 * np.pi * dates.day_of_year / 365.25), 0.1, 0.95)
     tau += rng.normal(0, 0.03, n)
     so_rad = tau * r_cs
     return pd.DataFrame(

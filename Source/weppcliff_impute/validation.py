@@ -61,7 +61,7 @@ def synthetic_weather_panel(
     n_days = 365 * n_years
     dates = pd.date_range("2018-01-01", periods=n_days, freq="D")
     ymd = dates.strftime("%Y%m%d").tolist()
-    day_of_year = dates.dayofyear.to_numpy(dtype=float)
+    day_of_year = dates.day_of_year.to_numpy(dtype=float)
 
     seasonal = np.sin(2 * np.pi * day_of_year / 365.25)
     min_temp = 8.0 + 12.0 * seasonal + rng.normal(0, 2.5, n_days)

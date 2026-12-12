@@ -27,9 +27,9 @@ def _daily_panel(n: int = 120, *, lat: float = 40.0, seed: int = 0) -> pd.DataFr
     dates = pd.date_range("2019-01-01", periods=n, freq="D")
     ymd = dates.strftime("%Y%m%d")
     r_cs = clear_sky_series_langleys(ymd.tolist(), lat_deg=lat, elev_m=100.0)
-    tau = np.clip(0.5 + 0.1 * np.sin(2 * np.pi * dates.dayofyear / 365.25), 0.15, 0.9)
+    tau = np.clip(0.5 + 0.1 * np.sin(2 * np.pi * dates.day_of_year / 365.25), 0.15, 0.9)
     so_rad = tau * r_cs
-    tmax = 12.0 + 8.0 * np.sin(2 * np.pi * (dates.dayofyear - 30) / 365.25) + rng.normal(0, 1.5, n)
+    tmax = 12.0 + 8.0 * np.sin(2 * np.pi * (dates.day_of_year - 30) / 365.25) + rng.normal(0, 1.5, n)
     tmin = tmax - rng.uniform(4.0, 10.0, n)
     w_vel = np.clip(2.0 + rng.normal(0, 0.6, n), 0.2, 12.0)
     w_dir = rng.uniform(0, 360, n)

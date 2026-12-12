@@ -16,7 +16,7 @@ def day_of_year_from_yyyymmdd(yyyymmdd: str | int) -> int:
     """Return 1-based day of year from a YYYYMMDD string."""
     s = str(yyyymmdd)
     dt = pd.Timestamp(year=int(s[:4]), month=int(s[4:6]), day=int(s[6:8]))
-    return int(dt.dayofyear)
+    return int(dt.day_of_year)
 
 
 def extraterrestrial_radiation_mj_m2_day(lat_deg: float, day_of_year: int) -> float:

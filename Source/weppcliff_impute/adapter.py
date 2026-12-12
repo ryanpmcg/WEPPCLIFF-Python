@@ -131,7 +131,7 @@ def _run_mice_on_frame(
     )
     mids = mice(
         **plan,
-        print_flag=str(config.iv).upper() == "T",
+        print=str(config.iv).upper() == "T",
     )
     completed = complete(mids, 1)
     if not isinstance(completed, np.ndarray):
@@ -252,7 +252,7 @@ def _run_jomo_block(
         where=where,
         post=post,
         seed=config.seed,
-        print_flag=str(config.iv).upper() == "T",
+        print=str(config.iv).upper() == "T",
         n_burn=min(50, max(20, maxit)),
         n_iter=min(10, max(2, maxit // 5)),
     )
@@ -317,7 +317,7 @@ def _run_2l_norm(
         blocks=blocks,
         block_predictor_matrix=block_pred,
         seed=config.seed,
-        print_flag=str(config.iv).upper() == "T",
+        print=str(config.iv).upper() == "T",
     )
     completed = complete(mids, 1)
     if not isinstance(completed, np.ndarray):

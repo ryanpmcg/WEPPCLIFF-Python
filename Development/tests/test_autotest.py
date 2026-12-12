@@ -24,8 +24,11 @@ R_ROOT_CANDIDATES = [
     if p
 ]
 R_ROOT = next((p for p in R_ROOT_CANDIDATES if (p / "AUTOTEST" / "OUTPUT").is_dir()), None)
-VENV_PYTHON = ROOT / ".venv" / "bin" / "python"
-PYTHON = VENV_PYTHON if VENV_PYTHON.exists() else Path(sys.executable)
+VENV_PYTHON = next(
+    (p for p in (ROOT / ".venv" / "Scripts" / "python.exe", ROOT / ".venv" / "bin" / "python") if p.exists()),
+    None,
+)
+PYTHON = VENV_PYTHON if VENV_PYTHON is not None else Path(sys.executable)
 
 AUTOTEST_CASES = [
     ("AutoTest.1", ["-f", "ASOS_BPT_KMQE.csv", "-la", "y", "-ed", "2"]),
