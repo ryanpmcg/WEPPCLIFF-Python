@@ -1,0 +1,30 @@
+# Normalize line endings consistently across Windows, macOS, and Linux
+* text=auto eol=lf
+
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.sh text eol=lf
+*.txt text eol=lf
+*.csv text eol=lf
+*.cli text eol=lf
+
+# Windows scripts require CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.iss text eol=crlf
+
+# Binary files
+*.pdf binary
+*.docx binary
+*.png binary
+*.tif binary
+*.gpkg binary
+*.npz binary
+*.parquet binary
+*.whl binary
+*.exe binary

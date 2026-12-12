@@ -13,6 +13,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  static-analysis:
+    name: Lint, type-check & function-length budget
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install static analysis tools
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff mypy pytest
+      - name: Run ruff, mypy, and 50-line AST budget
+        shell: bash
+        run: |
+          ruff check Source
+          mypy --config-file pyproject.toml Source
+          pytest Development/tests/test_function_length_budget.py -q
+
   unit-tests:
     name: Unit tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

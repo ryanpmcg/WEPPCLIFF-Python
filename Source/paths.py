@@ -36,8 +36,9 @@ def find_this_file() -> Path:
     # Its parent is the .exe itself, and mkdir under it fails (WinError 183).
     # On POSIX, __main__.__file__ is ".../.venv/bin/weppcliff" (no .py suffix).
     main_mod = sys.modules.get("__main__")
-    if main_mod and getattr(main_mod, "__file__", None):
-        candidate = Path(main_mod.__file__).resolve()
+    main_file = getattr(main_mod, "__file__", None) if main_mod else None
+    if isinstance(main_file, str) and main_file:
+        candidate = Path(main_file).resolve()
         if (
             candidate.is_file()
             and candidate.suffix.lower() == ".py"

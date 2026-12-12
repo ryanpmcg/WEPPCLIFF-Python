@@ -480,7 +480,7 @@ def score_precip_holdout(
         ),
         "event_accuracy": float(
             np.mean(
-                (np.asarray(predicted_event)[mask] == np.asarray(actual_event)[mask])
+                np.asarray(predicted_event)[mask] == np.asarray(actual_event)[mask]
             )
         )
         if mask.any()

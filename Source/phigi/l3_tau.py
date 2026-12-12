@@ -9,12 +9,13 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from Source.phigi.dates import as_yyyymmdd_strings
-from Source.phigi.l0_astronomy import clear_sky_series_langleys, day_of_year_from_yyyymmdd
+from Source.phigi.l0_astronomy import clear_sky_series_langleys
 
 _TAU_AR1_RHO = 0.45
 
 if TYPE_CHECKING:
     from Source.config import WeppcliffConfig
+    from Source.phigi.l1_priors import KoppenPriorStore
     from Source.phigi.report import ImputationReport
 
 _RCS_FLOOR_LANGLEY = 1.0
@@ -73,7 +74,7 @@ def _koppen_tau_fallback(
     season: int,
     *,
     zone: str,
-    store: "KoppenPriorStore",
+    store: KoppenPriorStore,
 ) -> float:
     """L1 τ prior mean for a season when local donors are unavailable."""
     prior = store.tau_prior(zone, int(season))
@@ -90,7 +91,7 @@ def _select_tau_base(
     cid,
     season: int,
     zone: str,
-    prior_store: "KoppenPriorStore",
+    prior_store: KoppenPriorStore,
 ) -> float:
     """Resolve base τ from cluster×season mean, season mean, or Köppen prior."""
     loc = np.isfinite(out) & (clusters == cid) & (seasons == season)
@@ -110,7 +111,7 @@ def _impute_tau(
     lat_deg: float,
     lon_deg: float,
     kg: str,
-    store: "KoppenPriorStore | None" = None,
+    store: KoppenPriorStore | None = None,
 ) -> tuple[NDArray[np.float64], int, str]:
     """Fill missing τ from cluster×season mean, then Köppen L1 prior."""
     from Source.phigi.l1_priors import load_default_priors
@@ -152,7 +153,7 @@ def _apply_tau_qc(
     r_cs: NDArray[np.float64],
     *,
     tauqc: str,
-    rep: "ImputationReport",
+    rep: ImputationReport,
 ) -> NDArray[np.float64]:
     """Invalidate out-of-bounds τ entries in ``so_rad`` and return clean τ."""
     tau_lo, tau_hi = resolve_tau_qc_bounds(tauqc)
@@ -175,7 +176,7 @@ def _reconstruct_missing_sorad(
     r_cs: NDArray[np.float64],
     *,
     n_tau_fill: int,
-    rep: "ImputationReport",
+    rep: ImputationReport,
 ) -> None:
     """Reconstruct missing ``SO_RAD`` from imputed τ and update report stats."""
     missing_so = ~np.isfinite(so_rad)
@@ -197,8 +198,8 @@ def impute_daily_solar_radiation(
     *,
     lat_deg: float,
     elev_m: float,
-    config: "WeppcliffConfig",
-    report: "ImputationReport | None" = None,
+    config: WeppcliffConfig,
+    report: ImputationReport | None = None,
 ) -> pd.DataFrame:
     """
     PHIGI L0/L3 solar step: QC τ, impute missing τ, reconstruct SO_RAD.

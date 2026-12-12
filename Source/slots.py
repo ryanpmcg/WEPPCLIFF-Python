@@ -24,7 +24,7 @@ class PipelineSlots:
     annual_summary: int = 14
 
     @classmethod
-    def for_config(cls, config: WeppcliffConfig) -> "PipelineSlots":
+    def for_config(cls, config: WeppcliffConfig) -> PipelineSlots:
         if config.do_id:
             return cls(
                 precip_in=15,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Tuple
 
 import numpy as np
 
@@ -54,7 +53,7 @@ def _count_breakpoint_lines(
     loop_bps: int,
     current_pcp: int,
     ctx: PcpEmitContext,
-) -> Tuple[int, int, int, bool]:
+) -> tuple[int, int, int, bool]:
     """Return (last_pcp, expected_lines, next_current_pcp, overflow)."""
     last_pcp = current_pcp - 1
     expected_lines = 0
@@ -83,8 +82,8 @@ def _append_day_breakpoint_rows(
     current_pcp: int,
     last_pcp: int,
     ctx: PcpEmitContext,
-    breakpoints: List[Breakpoint],
-    lines: List[str],
+    breakpoints: list[Breakpoint],
+    lines: list[str],
     *,
     fmt_time,
     fmt_depth,
@@ -109,8 +108,8 @@ def _append_day_breakpoint_rows(
 
 
 def _apply_midnight_cap(
-    breakpoints: List[Breakpoint],
-    lines: List[str],
+    breakpoints: list[Breakpoint],
+    lines: list[str],
     last_pcp: int,
     ctx: PcpEmitContext,
     *,
@@ -144,15 +143,15 @@ def emit_day_breakpoints(
     fmt_depth,
     zero_depth_str: str,
     next_day_opens_continuation: bool = False,
-) -> Tuple[List[Breakpoint], List[str], int]:
+) -> tuple[list[Breakpoint], list[str], int]:
     """
     Build breakpoint records and formatted line suffixes for one day.
 
     *fmt_time* / *fmt_depth* are callables matching ``_fmt_num`` width rules.
     Returns (breakpoints, line_strings, last_pcp).
     """
-    breakpoints: List[Breakpoint] = []
-    lines: List[str] = []
+    breakpoints: list[Breakpoint] = []
+    lines: list[str] = []
 
     if loop_bps <= 0:
         return breakpoints, lines, current_pcp - 1

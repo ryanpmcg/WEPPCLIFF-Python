@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Callable, List
+from typing import Callable
 
 import numpy as np
 import pandas as pd
@@ -21,7 +21,7 @@ EQN_FUNCS: dict[str, Callable] = {
 }
 
 
-def _select_equations(config: WeppcliffConfig) -> List[str]:
+def _select_equations(config: WeppcliffConfig) -> list[str]:
     ee = str(config.ee).upper()
     if ee in ("ALL", "ARS"):
         return ["AH282", "AH537", "AH703", "BF", "MM", "R2"]
@@ -67,7 +67,7 @@ def _single_storm_metric(
     return dtime, depth, dur, pdur, ip, itw, idw, i30, tp
 
 
-def _storm_metrics(storms: List[pd.DataFrame]) -> dict[str, np.ndarray]:
+def _storm_metrics(storms: list[pd.DataFrame]) -> dict[str, np.ndarray]:
     """Precompute per-storm summary metrics used by all erosion equations."""
     n = len(storms)
     dtimes = np.empty(n, dtype=object)
@@ -103,10 +103,10 @@ def _storm_metrics(storms: List[pd.DataFrame]) -> dict[str, np.ndarray]:
 
 
 def _append_equation_energies(
-    storms: List[pd.DataFrame],
-    eqn: List[str],
+    storms: list[pd.DataFrame],
+    eqn: list[str],
     config: WeppcliffConfig,
-) -> List[pd.DataFrame]:
+) -> list[pd.DataFrame]:
     eqn_funcs = dict(EQN_FUNCS)
     if "USER" in eqn or str(config.ee).upper() == "USER":
         eqn_funcs["USER"] = _user_equation(config)
@@ -114,7 +114,7 @@ def _append_equation_energies(
     for name in eqn:
         func = eqn_funcs.get(name, eqn_funcs["R2"])
         cap = 76 if name in ("AH537", "AH703") else None
-        updated: List[pd.DataFrame] = []
+        updated: list[pd.DataFrame] = []
         for sdf in storms:
             i = sdf["INT"].astype(float).values
             if cap is not None:
@@ -127,8 +127,8 @@ def _append_equation_energies(
 
 
 def _compute_ke_ei_frames(
-    storms: List[pd.DataFrame],
-    eqn: List[str],
+    storms: list[pd.DataFrame],
+    eqn: list[str],
     i30_arr: np.ndarray,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     ke_cols: dict[str, np.ndarray] = {}

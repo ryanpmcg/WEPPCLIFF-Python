@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Sequence, Union
+from typing import Sequence
 
 import numpy as np
 import pandas as pd
@@ -19,10 +19,10 @@ def _time_bound_sources(
     alt_ts_df: int,
     d_ts_df: int,
     config: WeppcliffConfig,
-) -> List[tuple[int, str]]:
+) -> list[tuple[int, str]]:
     if config.cv.upper() == "F":
         return [(precip_ts_df, "DT_1")]
-    sources: List[tuple[int, str]] = []
+    sources: list[tuple[int, str]] = []
     if not config.is_true("ipb"):
         sources.append((precip_ts_df, "DT_1"))
     if config.is_true("alt"):

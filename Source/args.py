@@ -141,7 +141,7 @@ def format_help() -> str:
     ]
     section_idx = 0
     for counter, (flag, display_name) in enumerate(
-        zip(FLAG_NAMES, FLAG_DISPLAY_NAMES), start=1
+        zip(FLAG_NAMES, FLAG_DISPLAY_NAMES, strict=False), start=1
     ):
         if counter in FLAG_SECTION_STARTS:
             lines.append("")
@@ -168,7 +168,7 @@ def _read_toml(path: Path) -> dict[str, Any]:
         import tomllib  # Python 3.11+
     except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
         try:
-            import tomli as tomllib  # type: ignore[no-redef]
+            import tomli as tomllib
         except ModuleNotFoundError as exc:
             raise ValueError(
                 "--config requires Python 3.11+ (stdlib tomllib) or `pip install tomli` on Python 3.10."
@@ -186,7 +186,8 @@ def load_toml_config(path: str | Path) -> dict[str, Any]:
     if not cfg_path.is_file():
         raise ValueError(f"Config file not found: {cfg_path}")
     raw = _read_toml(cfg_path)
-    section = raw.get("weppcliff") if isinstance(raw.get("weppcliff"), dict) else raw
+    maybe_sec = raw.get("weppcliff")
+    section: dict[str, Any] = maybe_sec if isinstance(maybe_sec, dict) else raw
     allowed = set(FLAG_NAMES) | _CONFIG_EXTRA_KEYS
     unknown = sorted(k for k in section if k not in allowed)
     if unknown:
@@ -404,8 +405,6 @@ def assign_args_to_vars(
     if argv is None:
         argv = sys.argv[1:]
 
-    locations = config.arg_locations or parse_arg_locations(argv)
-
     specified = sum(1 for token in argv if token.startswith("-"))
     if specified > 0:
         specified -= 1  # R subtracts one from grep("-", args) count
@@ -419,7 +418,7 @@ def assign_args_to_vars(
     print()
 
     section_idx = 0
-    for counter, (flag, display_name) in enumerate(zip(FLAG_NAMES, FLAG_DISPLAY_NAMES), start=1):
+    for counter, (flag, display_name) in enumerate(zip(FLAG_NAMES, FLAG_DISPLAY_NAMES, strict=False), start=1):
         if counter in FLAG_SECTION_STARTS:
             if counter != 1:
                 print()
@@ -470,9 +469,9 @@ def assign_empty_args(config: WeppcliffConfig) -> WeppcliffConfig:
     for attr, default in _TRUTHY_STR_DEFAULTS.items():
         if not getattr(config, attr):
             setattr(config, attr, default)
-    for attr, default in _EMPTY_NUM_DEFAULTS.items():
+    for attr, num_default in _EMPTY_NUM_DEFAULTS.items():
         if getattr(config, attr) in (None, ""):
-            setattr(config, attr, default)
+            setattr(config, attr, num_default)
     if not config.dtf2:
         config.dtf2 = config.dtf1
     if not config.dtf3:

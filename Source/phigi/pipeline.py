@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from Source.data_model import WeppcliffData
 
 
-def _station_elev_m(data: "WeppcliffData") -> float:
+def _station_elev_m(data: WeppcliffData) -> float:
     meta = data.metadata
     raw = meta.get("ELEV", 0)
     try:
@@ -38,8 +38,8 @@ def phigi_impute_solar_stage(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series,
     *,
-    config: "WeppcliffConfig",
-    data: "WeppcliffData",
+    config: WeppcliffConfig,
+    data: WeppcliffData,
     report: ImputationReport | None = None,
 ) -> pd.DataFrame:
     """Run PHIGI τ-based solar imputation for the WEPPCLIFF solar stage."""
@@ -80,8 +80,8 @@ def phigi_fit_weather_types(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series,
     *,
-    config: "WeppcliffConfig",
-    data: "WeppcliffData",
+    config: WeppcliffConfig,
+    data: WeppcliffData,
     report: ImputationReport | None = None,
 ) -> WeatherTypeModel:
     """
@@ -125,7 +125,7 @@ def phigi_fit_weather_types(
 def phigi_cluster_lut(
     yyyymmdd: pd.Series,
     *,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
 ) -> pd.DataFrame:
     """Build ``YYYYMMDD`` → L2 CLUSTER lookup (season×10 + component)."""
     components = getattr(config, "phigi_weather_type_labels", None)
@@ -143,7 +143,7 @@ def phigi_cluster_lut(
 
 
 def _record_cluster_wiring(
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     n_unique: int,
     context: str,
 ) -> None:
@@ -168,7 +168,7 @@ def _record_cluster_wiring(
 
 
 def _wire_data_slot_clusters(
-    data: "WeppcliffData | None",
+    data: WeppcliffData | None,
     lut: pd.DataFrame,
     *,
     dly_ts_out: int | None,
@@ -194,8 +194,8 @@ def phigi_wire_weather_type_clusters(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series,
     *,
-    config: "WeppcliffConfig",
-    data: "WeppcliffData | None" = None,
+    config: WeppcliffConfig,
+    data: WeppcliffData | None = None,
     dly_ts_out: int | None = None,
     pcp_ts_out: int | None = None,
     context: str = "mice",
@@ -224,8 +224,8 @@ def phigi_refresh_weather_type_labels(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series,
     *,
-    config: "WeppcliffConfig",
-    data: "WeppcliffData | None" = None,
+    config: WeppcliffConfig,
+    data: WeppcliffData | None = None,
     dly_ts_out: int | None = None,
     pcp_ts_out: int | None = None,
 ) -> pd.DataFrame:
@@ -262,8 +262,8 @@ def phigi_impute_daily_stage(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series,
     *,
-    config: "WeppcliffConfig",
-    data: "WeppcliffData",
+    config: WeppcliffConfig,
+    data: WeppcliffData,
     report: ImputationReport | None = None,
 ) -> pd.DataFrame:
     """L3 directed daily imputation (temperature, moisture, wind) after solar τ."""
@@ -291,8 +291,8 @@ def phigi_impute_precip_stage(
     dly_pcp_df: pd.DataFrame,
     yyyymmdd: pd.Series,
     *,
-    config: "WeppcliffConfig",
-    data: "WeppcliffData",
+    config: WeppcliffConfig,
+    data: WeppcliffData,
     report: ImputationReport | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """L4 hurdle EVENT imputation and dry-day precip enforcement."""
@@ -317,7 +317,7 @@ def phigi_impute_precip_stage(
 def phigi_impute_wet_events(
     dly_eve_df: pd.DataFrame,
     *,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     report: ImputationReport | None = None,
 ) -> pd.DataFrame:
     """L4 wet-event BPS/ELEN/PRECIP fill (replaces midastouch on event rows)."""
@@ -340,7 +340,7 @@ def phigi_impute_subdaily_stage(
     *,
     observed_ts: pd.DataFrame,
     daily_events: pd.DataFrame,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     report: ImputationReport | None = None,
     imp_method: str = "midastouch",
 ) -> tuple[pd.DataFrame, ImputationReport, list]:
@@ -365,7 +365,7 @@ def phigi_impute_subdaily_stage(
 def merge_phigi_clusters(
     df: pd.DataFrame,
     *,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     date_col: str = "YYYYMMDD",
 ) -> pd.DataFrame:
     """Attach PHIGI CLUSTER from ``config.phigi_cluster_lut`` when available."""
@@ -379,7 +379,7 @@ def merge_phigi_clusters(
     return out.merge(lut, on=date_col, how="left")
 
 
-def build_run_provenance(config: "WeppcliffConfig") -> dict[str, object]:
+def build_run_provenance(config: WeppcliffConfig) -> dict[str, object]:
     """Capture reproducible run metadata (version, CLI args, input SHA-256, environment)."""
     import hashlib
     import platform
@@ -423,7 +423,7 @@ def build_run_provenance(config: "WeppcliffConfig") -> dict[str, object]:
     }
 
 
-def finalize_phigi_gap_fill(config: "WeppcliffConfig") -> None:
+def finalize_phigi_gap_fill(config: WeppcliffConfig) -> None:
     """
     L6 integration: set confidence tier and write ``ImputationReport`` when requested.
 
@@ -451,7 +451,7 @@ def finalize_phigi_gap_fill(config: "WeppcliffConfig") -> None:
         write_imputation_report(config)
 
 
-def write_imputation_report(config: "WeppcliffConfig") -> None:
+def write_imputation_report(config: WeppcliffConfig) -> None:
     """Write JSON imputation report when ``-ir t``."""
     import json
     from pathlib import Path

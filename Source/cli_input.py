@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Iterable, Sequence
+from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 import pandas as pd
@@ -273,7 +273,7 @@ def group_is_trusted(group: str, trust: set[str], overwrite: set[str]) -> bool:
     return group in trust
 
 
-def apply_config_from_cligen(config: "WeppcliffConfig", cligen: CligenInput) -> None:
+def apply_config_from_cligen(config: WeppcliffConfig, cligen: CligenInput) -> None:
     """Apply CLIGEN header controls to runtime config when reading a .cli input."""
     header = cligen.header
     config.cv = header.cv
@@ -421,7 +421,7 @@ def _merge_daily_weather(
 def _apply_header_metadata(
     precip_df: pd.DataFrame,
     header: CligenHeader,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     trust: set[str],
     overwrite: set[str],
 ) -> pd.DataFrame:
@@ -455,7 +455,7 @@ def _apply_header_metadata(
 
 def cligen_to_input_frame(
     cligen: CligenInput,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
 ) -> pd.DataFrame:
     """Convert parsed CLIGEN content into a WEPPCLIFF input dataframe."""
     trust = parse_cli_trust_groups(getattr(config, "ctr", None), default_all=True)
@@ -477,7 +477,7 @@ def cligen_to_input_frame(
     return precip_df[ordered + extra]
 
 
-def load_cligen_input(path: Path | str, config: "WeppcliffConfig") -> pd.DataFrame:
+def load_cligen_input(path: Path | str, config: WeppcliffConfig) -> pd.DataFrame:
     """Load a CLIGEN .cli file and return a WEPPCLIFF-compatible input dataframe."""
     cligen = parse_cligen_file(path)
     apply_config_from_cligen(config, cligen)

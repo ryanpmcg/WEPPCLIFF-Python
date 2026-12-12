@@ -49,7 +49,7 @@ def _as_store(data: DataLike) -> dict[int, Any]:
     return data
 
 
-def _resolve_input_path(f: str | Path, config: "WeppcliffConfig") -> Path:
+def _resolve_input_path(f: str | Path, config: WeppcliffConfig) -> Path:
     path = Path(f)
     if not path.is_absolute():
         base = config.in_dir or config.d or "."
@@ -57,7 +57,7 @@ def _resolve_input_path(f: str | Path, config: "WeppcliffConfig") -> Path:
     return path.resolve()
 
 
-def load_input_file(f: str | Path, config: "WeppcliffConfig") -> pd.DataFrame:
+def load_input_file(f: str | Path, config: WeppcliffConfig) -> pd.DataFrame:
     """
     Load a single input file (.txt, .tsv, .csv, or CLIGEN .cli).
 
@@ -109,7 +109,7 @@ def load_input_file(f: str | Path, config: "WeppcliffConfig") -> pd.DataFrame:
     return frame
 
 
-def check_input_format(file: pd.DataFrame, config: "WeppcliffConfig") -> pd.DataFrame:
+def check_input_format(file: pd.DataFrame, config: WeppcliffConfig) -> pd.DataFrame:
     """
     Validate required columns in the input file.
 
@@ -157,7 +157,7 @@ def check_input_format(file: pd.DataFrame, config: "WeppcliffConfig") -> pd.Data
     return frame
 
 
-def load_input_directory(config: "WeppcliffConfig") -> list[str]:
+def load_input_directory(config: WeppcliffConfig) -> list[str]:
     """
     Discover input files in the input directory.
 
@@ -197,7 +197,7 @@ def load_input_directory(config: "WeppcliffConfig") -> list[str]:
     return [str(p) for p in unique_files]
 
 
-def _resolve_output_name(config: "WeppcliffConfig", data: DataLike) -> str:
+def _resolve_output_name(config: WeppcliffConfig, data: DataLike) -> str:
     if str(config.fn).upper() == "STATION":
         store = _as_store(data)
         meta = store.get(4, {})
@@ -209,7 +209,7 @@ def _resolve_output_name(config: "WeppcliffConfig", data: DataLike) -> str:
     return str(config.fn)
 
 
-def export_data(data: DataLike, config: "WeppcliffConfig") -> None:
+def export_data(data: DataLike, config: WeppcliffConfig) -> None:
     """
     Export the primary data structure to file.
 
@@ -253,7 +253,7 @@ def export_data(data: DataLike, config: "WeppcliffConfig") -> None:
 
 def export_weather_summary(
     data: DataLike,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     *,
     kind: str,
 ) -> None:
@@ -275,7 +275,7 @@ def export_weather_summary(
 
 def export_to_csv(
     data: DataLike,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     og_df: int,
     gf_df: int,
     suffix_key: str,
@@ -298,7 +298,7 @@ def export_to_csv(
 
 def export_pcp_bps(
     data: DataLike,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     og_df: int,
     gf_df: int,
     suffix_key: str,

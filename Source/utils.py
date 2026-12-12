@@ -206,7 +206,7 @@ def view_data(data: Any) -> None:
     else:
         items = list(enumerate(data, start=1))
 
-    for index, value in items:
+    for _index, value in items:
         print(type(value))
         if isinstance(value, pd.DataFrame):
             print(value.head(5))

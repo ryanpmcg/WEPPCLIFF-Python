@@ -217,7 +217,7 @@ def _build_cligen_daily_precip(pcp_df: pd.DataFrame) -> pd.DataFrame:
     dur_arr = pcp_df["DUR"].to_numpy(dtype=float)
     int_arr = pcp_df["INT"].to_numpy(dtype=float)
     tpk_vals = []
-    for begin, end in zip(begins, ends):
+    for begin, end in zip(begins, ends, strict=False):
         durations = dur_arr[begin:end]
         intensities = int_arr[begin:end]
         if len(intensities):
@@ -347,7 +347,7 @@ def _prepare_pcp_emit_context(pcp_df: pd.DataFrame):
     # (time - DUR) and generate_export_data still use the full timestamp, so a
     # day's breakpoint times can run backwards.
     cligen_m = np.array(
-        [int(m) + int(sec) / 60.0 for m, sec in zip(clock_m, clock_s)], dtype=float
+        [int(m) + int(sec) / 60.0 for m, sec in zip(clock_m, clock_s, strict=False)], dtype=float
     )
     midnight = (clock_h == "00") & (clock_m == "00") & (clock_s == "00")
     cligen_h[midnight] = "24"
@@ -402,6 +402,14 @@ def _next_day_opens_continuation(
     ) == 0.0
 
 
+def _fmt_time(t: float) -> str:
+    return _fmt_num(t, 6, 3)
+
+
+def _fmt_depth(d: float) -> str:
+    return _fmt_num(d, 6, 2)
+
+
 def _emit_cli_body_lines(
     df_out: pd.DataFrame,
     daily_df: pd.DataFrame,
@@ -416,8 +424,6 @@ def _emit_cli_body_lines(
     lines = [header]
     zero_out = _fmt_num(0, 6, 2)
     violations: list = []
-    fmt_time = lambda t: _fmt_num(t, 6, 3)
-    fmt_depth = lambda d: _fmt_num(d, 6, 2)
     last_pcp = 0
 
     for day_pos, i in enumerate(daily_rows):
@@ -437,7 +443,7 @@ def _emit_cli_body_lines(
             )
             day_breakpoints, bp_lines, last_pcp = emit_day_breakpoints(
                 loop_bps, current_pcp, emit_ctx,
-                fmt_time=fmt_time, fmt_depth=fmt_depth,
+                fmt_time=_fmt_time, fmt_depth=_fmt_depth,
                 zero_depth_str=zero_out, next_day_opens_continuation=opens_cont,
             )
             for bp_line in bp_lines:
@@ -467,14 +473,15 @@ def create_cli_file(data: WeppcliffData, header: str, export) -> None:
     current_pcp, daily_rows = _resolve_cli_window(daily_df, pcp_df, config)
     emit_ctx = _prepare_pcp_emit_context(pcp_df)
 
-    if len(daily_df) < math.ceil(config.days_count):
+    if len(daily_df) < math.ceil(float(config.days_count or 0)):
         raise ValueError(
             "There are missing data. Rerun and perform quality checking [-qc] and fill missing data [-id]."
         )
 
-    create_directory(config.o)
+    out_dir = str(config.o or "Output")
+    create_directory(out_dir)
     fn = data.metadata.get("STATION", "station") if str(config.fn).upper() == "STATION" else config.fn
-    cli_path = Path(config.o) / f"{fn}.cli"
+    cli_path = Path(out_dir) / f"{fn}.cli"
 
     bf = int(config.bf)
     violations: list = validate_export_bps(export) if bf == 1 else []

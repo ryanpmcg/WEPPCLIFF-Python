@@ -391,8 +391,11 @@ def impute_daily_posterior(
     from Source.phigi.report import ImputationReport
 
     rep = report or ImputationReport(gf=str(config.gf))
-    shared = dict(lat_deg=lat_deg, elev_m=elev_m, config=config, report=rep)
-    out = impute_daily_temperature(dly_var_df, yyyymmdd, weather_model=weather_model, **shared)
-    out = impute_daily_moisture_wind(out, yyyymmdd, weather_model=weather_model, **shared)
-    out = pymice_directed_daily_fill(out, yyyymmdd, **shared)
+    out = impute_daily_temperature(
+        dly_var_df, yyyymmdd, lat_deg=lat_deg, elev_m=elev_m, config=config, weather_model=weather_model, report=rep
+    )
+    out = impute_daily_moisture_wind(
+        out, yyyymmdd, lat_deg=lat_deg, elev_m=elev_m, config=config, weather_model=weather_model, report=rep
+    )
+    out = pymice_directed_daily_fill(out, yyyymmdd, lat_deg=lat_deg, elev_m=elev_m, config=config, report=rep)
     return _finalize_posterior_temp_order(out, rep)

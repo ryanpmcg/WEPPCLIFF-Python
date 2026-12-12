@@ -1,0 +1,22 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.11.0
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.15.0
+    hooks:
+      - id: mypy
+        args: [--config-file=pyproject.toml, Source]
+        pass_filenames: false
+
+  - repo: local
+    hooks:
+      - id: function-length-budget
+        name: Enforce <= 50 lines per function (AST budget)
+        entry: pytest Development/tests/test_function_length_budget.py -q
+        language: system
+        pass_filenames: false

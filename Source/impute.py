@@ -8,7 +8,7 @@ import pandas as pd
 from Source.config import LR, get_config
 from Source.data_model import WeppcliffData
 from Source.missing_precip import assign_daily_event, detect_missing_precip_months
-from Source.phigi.dates import as_yyyymmdd_strings, coerce_yyyymmdd_series
+from Source.phigi.dates import coerce_yyyymmdd_series
 from Source.time_bounds import parse_user_datetime
 
 try:
@@ -26,7 +26,7 @@ except ImportError:
     _PYMICE_AVAILABLE = False
     EIValidationResult = None  # type: ignore
 
-    def trim_overlap_durations(df: pd.DataFrame) -> pd.DataFrame:  # type: ignore[misc]
+    def trim_overlap_durations(df: pd.DataFrame) -> pd.DataFrame:
         return df
 
 
@@ -375,8 +375,9 @@ def _build_pymice_cluster_table(
     """Select PyMICE cluster granularity and build ``YYYYMMDD`` → CLUSTER table."""
     from Source.weppcliff_impute.cluster import build_cluster_candidates
 
-    gran_seq, value_matrix = _build_daily_value_matrix(df, dt_col_name, dt_format, fill_seq)
-    gran, _labels = select_cluster_granularity(gran_seq, value_matrix, lat=float(config.lat))
+    gran_seq, raw_mat = _build_daily_value_matrix(df, dt_col_name, dt_format, fill_seq)
+    val_mat = np.asarray(raw_mat, dtype=np.float64) if raw_mat is not None else None
+    gran, _labels = select_cluster_granularity(gran_seq, val_mat, lat=float(config.lat))
     cluster_labels = build_cluster_candidates(fill_seq, lat=float(config.lat))[gran]
     config.impute_granularity = gran
     return pd.DataFrame({"YYYYMMDD": fill_seq, "CLUSTER": cluster_labels})
@@ -388,9 +389,9 @@ def _legacy_cluster_vectors(dys: list[str]) -> tuple[list[int], list[int], list[
     qtr = [int(d[6:8]) for d in dys]
     qtr = [1 if q <= 7 else 4 if q >= 24 else 3 if q >= 16 else 2 if q >= 8 else q for q in qtr]
     hmn = [2 * m for m in mns]
-    hmn = [h - 1 if q <= 2 else h for h, q in zip(hmn, qtr)]
+    hmn = [h - 1 if q <= 2 else h for h, q in zip(hmn, qtr, strict=False)]
     qmn = [2 * h for h in hmn]
-    qmn = [q - 1 if qt == 1 or qt == 3 else q for q, qt in zip(qmn, qtr)]
+    qmn = [q - 1 if qt == 1 or qt == 3 else q for q, qt in zip(qmn, qtr, strict=False)]
     seasons = [((m + 2) % 12) // 3 + 1 for m in mns]
     return seasons, mns, hmn, qmn
 
@@ -987,7 +988,7 @@ def _reconstruct_legacy_subdaily_times(
     hour = pd.to_numeric(imp_ts_df["HOUR"], errors="coerce").fillna(0).clip(0, 23).astype(int).to_numpy()
     minute = pd.to_numeric(imp_ts_df["MINUTE"], errors="coerce").fillna(0).clip(0, 59).astype(int).to_numpy()
     second = pd.to_numeric(imp_ts_df["SECOND"], errors="coerce").fillna(0).clip(0, 59).astype(int).to_numpy()
-    stamp = [f"{d} {int(h):02d}:{int(m):02d}:{int(s):02d}" for d, h, m, s in zip(ymd, hour, minute, second)]
+    stamp = [f"{d} {int(h):02d}:{int(m):02d}:{int(s):02d}" for d, h, m, s in zip(ymd, hour, minute, second, strict=False)]
     new_dt = pd.to_datetime(stamp, format="%Y%m%d %H:%M:%S", errors="coerce").to_numpy()
     obs_np = observed_dt.to_numpy()
     missing = pd.isna(new_dt)
@@ -1081,7 +1082,7 @@ def _finalize_filled_outputs(
     e_row = dly_out["BPS"].cumsum().astype(int).tolist()
     s_row = [1] + [e + 1 for e in e_row[:-1]]
     pvals = pcp_out["PRECIP"].values
-    dly_out["PRECIP"] = [float(np.nansum(pvals[s - 1:e])) for s, e in zip(s_row, e_row)]
+    dly_out["PRECIP"] = [float(np.nansum(pvals[s - 1:e])) for s, e in zip(s_row, e_row, strict=False)]
     data[dly_ts_out] = dly_out
 
     if str(config.verb).upper() == "T":

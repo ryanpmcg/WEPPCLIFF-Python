@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import List, Sequence, Union
+from typing import Sequence, Union
 
 import numpy as np
 import pandas as pd
 
 from .config import WeppcliffConfig
 from .data_model import WeppcliffData
-from .utils import convert_df_type, df_find_replace, replace_sentinels_columns
+from .utils import convert_df_type, replace_sentinels_columns
 
 
 def _finalize_numeric_ts(df: pd.DataFrame, key_col: str) -> pd.DataFrame:

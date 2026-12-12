@@ -10,7 +10,7 @@ def _merge_duplicate_times(df: pd.DataFrame) -> pd.DataFrame:
     if out.empty:
         return out
     keep_rows: list[dict] = []
-    for dt, grp in out.groupby("DT_1", sort=True):
+    for _dt, grp in out.groupby("DT_1", sort=True):
         row = grp.iloc[0].to_dict()
         row["PRECIP"] = float(grp["PRECIP"].sum())
         row["DUR"] = float(grp["DUR"].max())

@@ -15,8 +15,6 @@ from Source.config import WeppcliffConfig, get_config, set_config
 from Source.data_model import WeppcliffData
 from Source.phigi.dates import as_yyyymmdd_strings, coerce_yyyymmdd_series
 from Source.phigi.holdout_metrics import (
-    event_brier_score,
-    monthly_precip_mass_bias,
     rmse,
 )
 from Source.phigi.l4_precip_hurdle import score_precip_holdout

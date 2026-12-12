@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field, fields
-from typing import Any, List, Optional, Sequence, Union
+from typing import Any, Optional, Sequence
 
 # Universal line return (R ``lr``).
 LR = "\n"
@@ -133,6 +133,9 @@ _RUNTIME_FIELDS = frozenset(
         "fill_dates",
         "cligen_monthly",
         "phigi_report",
+        "phigi_weather_types",
+        "phigi_weather_type_labels",
+        "phigi_cluster_lut",
         "seed",
         "quiet",
         "no_banner",
@@ -143,17 +146,17 @@ _RUNTIME_FIELDS = frozenset(
 )
 
 # Module-level active config for modules that call get_config() during migration.
-_active_config: Optional["WeppcliffConfig"] = None
+_active_config: Optional[WeppcliffConfig] = None
 
 
-def get_config() -> "WeppcliffConfig":
+def get_config() -> WeppcliffConfig:
     """Return the active runtime configuration."""
     if _active_config is None:
         raise RuntimeError("WeppcliffConfig has not been initialized; call set_config() first.")
     return _active_config
 
 
-def set_config(config: "WeppcliffConfig") -> None:
+def set_config(config: WeppcliffConfig) -> None:
     """Set the active runtime configuration."""
     global _active_config
     _active_config = config
@@ -261,7 +264,7 @@ class WeppcliffConfig:
     fce: str = ""
 
     # --- Parsed CLI state ---
-    args: List[str] = field(default_factory=list)
+    args: list[str] = field(default_factory=list)
     u_loc: Optional[int] = None
 
     # --- Runtime paths ---
@@ -278,9 +281,12 @@ class WeppcliffConfig:
     lat: float = 45.0
     lon: float = 0.0
     impute_granularity: str = "seasonal"
-    fill_dates: Optional[List[str]] = None
+    fill_dates: Optional[list[str]] = None
     cligen_monthly: Optional[dict[str, list[float]]] = None
     phigi_report: Any = None
+    phigi_weather_types: Any = None
+    phigi_weather_type_labels: Any = None
+    phigi_cluster_lut: Any = None
 
     # --- Standard CLI options (non-legacy runtime controls) ---
     seed: int = 42
@@ -311,11 +317,11 @@ class WeppcliffConfig:
             return value
         return str(value).upper() == "T"
 
-    def copy(self) -> "WeppcliffConfig":
+    def copy(self) -> WeppcliffConfig:
         """Return a deep copy of this configuration."""
         return copy.deepcopy(self)
 
-    def for_worker(self) -> "WeppcliffConfig":
+    def for_worker(self) -> WeppcliffConfig:
         """Slim config for multiprocessing workers (drops verbose argv list)."""
         worker = self.copy()
         worker.args = []
@@ -370,7 +376,7 @@ class WeppcliffConfig:
         return tuple(f.name for f in fields(cls) if f.name not in _RUNTIME_FIELDS)
 
     @classmethod
-    def from_args(cls, args: Sequence[str], home_dir: str = "") -> "WeppcliffConfig":
+    def from_args(cls, args: Sequence[str], home_dir: str = "") -> WeppcliffConfig:
         """Build config from a flat CLI argument list (``-flag value`` pairs)."""
         from Source.args import assign_empty_args, parse_args
 
@@ -382,7 +388,7 @@ class WeppcliffConfig:
         config.ensure_datetime_formats()
         return config
 
-    def parse_unit_vars(self) -> Optional[List[str]]:
+    def parse_unit_vars(self) -> Optional[list[str]]:
         """Parse ``-u`` exception variable list from CLI args (R ``convert_units``)."""
         if self.u_loc is None or self.u_loc >= len(self.args):
             return None

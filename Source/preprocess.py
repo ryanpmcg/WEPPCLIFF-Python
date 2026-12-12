@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Sequence, Union
+from typing import Sequence, Union
 
 import numpy as np
 import pandas as pd
@@ -11,18 +11,18 @@ from .config import WeppcliffConfig
 from .data_model import WeppcliffData
 from .utils import convert_df_type, replace_sentinels_columns
 
-REQUIRED_VARS: List[str] = [
+REQUIRED_VARS: list[str] = [
     "STATION", "LAT", "LON", "ELEV", "DT_1", "PRECIP", "DT_2", "AIR_TEMP",
     "REL_HUM", "DT_3", "MAX_TEMP", "MIN_TEMP", "SO_RAD", "W_VEL", "W_DIR",
     "DP_TEMP",
 ]
 
-LONG_VARS: List[str] = [
+LONG_VARS: list[str] = [
     "DT_1", "PRECIP", "DT_2", "AIR_TEMP", "REL_HUM", "DT_3", "MAX_TEMP",
     "MIN_TEMP", "SO_RAD", "W_VEL", "W_DIR", "DP_TEMP",
 ]
 
-SHORT_VARS: List[str] = ["STATION", "LAT", "LON", "ELEV", "OBS_YRS", "B_YR", "YRS_SIM"]
+SHORT_VARS: list[str] = ["STATION", "LAT", "LON", "ELEV", "OBS_YRS", "B_YR", "YRS_SIM"]
 
 
 def preprocess_file(
@@ -39,7 +39,7 @@ def preprocess_file(
 
 
 def store_data(
-    file: Union[Sequence[pd.DataFrame], List[pd.DataFrame], pd.DataFrame],
+    file: Union[Sequence[pd.DataFrame], list[pd.DataFrame], pd.DataFrame],
     config: WeppcliffConfig,
 ) -> WeppcliffData:
     """Store input file columns in the primary data structure (R ``store_data``)."""

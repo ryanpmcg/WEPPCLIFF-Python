@@ -67,7 +67,7 @@ class WeppcliffData:
         """Sorted list of populated 1-based indices."""
         return sorted(self._store)
 
-    def copy(self) -> "WeppcliffData":
+    def copy(self) -> WeppcliffData:
         """
         Shallow copy of the slot dictionary.
 
@@ -80,7 +80,7 @@ class WeppcliffData:
         )
         return out
 
-    def deep_copy(self) -> "WeppcliffData":
+    def deep_copy(self) -> WeppcliffData:
         """Copy slot dict and duplicate every DataFrame slot."""
         store: dict[int, Any] = {}
         for key, value in self._store.items():
@@ -108,7 +108,7 @@ class WeppcliffData:
         if isinstance(meta, dict):
             return meta
         if isinstance(meta, (list, tuple)):
-            converted = dict(zip(METADATA_KEYS, meta))
+            converted = dict(zip(METADATA_KEYS, meta, strict=False))
             self._store[4] = converted
             return converted
         converted = {"value": meta}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 
@@ -20,6 +22,8 @@ from Source.weppcliff_impute.missingness import classify_missingness
 from Source.weppcliff_impute.nonstationary import adjacent_cluster_ids, attach_year_block
 from Source.weppcliff_impute.priors.blend import impute_from_prior, prior_weight
 from Source.weppcliff_impute.priors.store import KoppenPriorStore, load_default_priors
+
+logger = logging.getLogger(__name__)
 
 
 def _count_imputed(before: pd.DataFrame, after: pd.DataFrame, cols: list[str]) -> int:
@@ -81,7 +85,8 @@ def _try_unified_multilevel(
                 return result, True
             work = result
             rep.strategies.append("jomo_partial")
-        except Exception:
+        except Exception as exc:
+            logger.debug("Unified JOMO imputation failed: %s", exc)
             rep.strategies.append("jomo_failed")
 
     rep.strategies.append("2l.norm_unified")
@@ -91,7 +96,8 @@ def _try_unified_multilevel(
             return result, True
         work = result
         rep.strategies.append("2l.norm_partial")
-    except Exception:
+    except Exception as exc:
+        logger.debug("Unified 2l.norm imputation failed: %s", exc)
         rep.strategies.append("2l.norm_failed")
     return work, False
 
@@ -114,36 +120,24 @@ def _impute_clusters_locally(
         tmp = work.loc[locs, mice_cols].copy()
         if not tmp[value_cols].isna().any().any():
             continue
-
         n_complete = int(tmp[value_cols].notna().all(axis=1).sum())
         cid = int(cluster)
-
         if n_complete < n_min and profile.recommend_adjacent_pooling():
             rep.strategies.append(f"adjacent_pool_c{cid}")
             work = _pool_adjacent_cluster(
-                work,
-                cid,
-                mice_cols,
-                imp_method=imp_method,
-                config=config,
-                granularity=granularity,
+                work, cid, mice_cols, imp_method=imp_method, config=config, granularity=granularity
             )
             tmp = work.loc[locs, mice_cols].copy()
-
         try:
             if use_jomo:
-                filled = _run_jomo_block(
-                    work.loc[locs].copy(),
-                    value_cols,
-                    imp_method=imp_method,
-                    config=config,
-                )
+                filled = _run_jomo_block(work.loc[locs].copy(), value_cols, imp_method=imp_method, config=config)
                 rep.strategies.append(f"jomo_c{cid}")
             else:
                 filled = _run_mice_on_frame(tmp, imp_method=imp_method, config=config)
                 rep.strategies.append(f"fcs_c{cid}")
             work.loc[locs, value_cols] = filled[value_cols].to_numpy()
-        except Exception:
+        except Exception as exc:
+            logger.debug("Cluster %s imputation failed: %s", cid, exc)
             rep.strategies.append(f"jomo_failed_c{cid}" if use_jomo else f"fcs_failed_c{cid}")
     return work
 

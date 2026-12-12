@@ -30,7 +30,7 @@ def _erosion_columns(frame: pd.DataFrame) -> list[str]:
     return [c for c in frame.columns if c.endswith("_KE") or c.endswith("_EI")]
 
 
-def _storm_depth_threshold(config: "WeppcliffConfig") -> float:
+def _storm_depth_threshold(config: WeppcliffConfig) -> float:
     """Return the minimum storm depth for KE/EI inclusion, in pipeline depth units."""
     sod_in = float(config.sod)
     if str(config.u).upper().startswith("E"):
@@ -38,7 +38,7 @@ def _storm_depth_threshold(config: "WeppcliffConfig") -> float:
     return sod_in * _INCHES_TO_MM
 
 
-def _storm_omission_flags(storm_df: pd.DataFrame, config: "WeppcliffConfig") -> pd.Series:
+def _storm_omission_flags(storm_df: pd.DataFrame, config: WeppcliffConfig) -> pd.Series:
     """Per-storm omission flag: 0 kept, 1 omitted."""
     if not config.is_true("os") or "DEPTH" not in storm_df.columns:
         return pd.Series(0, index=storm_df.index, dtype=int)
@@ -48,7 +48,7 @@ def _storm_omission_flags(storm_df: pd.DataFrame, config: "WeppcliffConfig") -> 
 
 def _filter_storms_for_erosion(
     storm_df: pd.DataFrame,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
 ) -> pd.DataFrame:
     """Drop storms below ``-sod`` when ``-os`` is enabled."""
     if not config.is_true("os"):
@@ -61,7 +61,7 @@ def _filter_storms_for_erosion(
 
 def annotate_storm_export_frame(
     frame: pd.DataFrame,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
 ) -> pd.DataFrame:
     """Add per-event ``Omitted-Storms`` status (0 keep, 1 omit) to storm export."""
     out = frame.copy()
@@ -69,7 +69,7 @@ def annotate_storm_export_frame(
     return out
 
 
-def _storm_dataframe(data: "WeppcliffData", config: "WeppcliffConfig") -> pd.DataFrame | None:
+def _storm_dataframe(data: WeppcliffData, config: WeppcliffConfig) -> pd.DataFrame | None:
     slots = PipelineSlots.for_config(config)
     loc = slots.storm_df
     if loc not in data.store:
@@ -161,7 +161,7 @@ def _aggregate_period_totals(
 
 def aggregate_omitted_storms(
     storm_df: pd.DataFrame,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     kind: ExportKind,
 ) -> pd.DataFrame:
     """Count omitted storms per export period (sum; means for climatological kinds)."""
@@ -179,7 +179,7 @@ def aggregate_omitted_storms(
 
 def aggregate_erosion_indices(
     storm_df: pd.DataFrame,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     kind: ExportKind,
 ) -> pd.DataFrame:
     """Aggregate storm KE/EI columns to the export period, honoring ``-pmd``."""
@@ -204,8 +204,8 @@ def aggregate_erosion_indices(
 
 
 def _build_biweekly_weather_frame(
-    data: "WeppcliffData",
-    config: "WeppcliffConfig",
+    data: WeppcliffData,
+    config: WeppcliffConfig,
 ) -> pd.DataFrame:
     """Climatological biweekly means from daily weather (days 1-15 and 16-end)."""
     slots = PipelineSlots.for_config(config)
@@ -238,7 +238,7 @@ def _build_biweekly_weather_frame(
     return out.sort_values(["MM", "HALF"]).reset_index(drop=True)
 
 
-def _mean_across_periods(frame: pd.DataFrame, config: "WeppcliffConfig") -> pd.DataFrame:
+def _mean_across_periods(frame: pd.DataFrame, config: WeppcliffConfig) -> pd.DataFrame:
     """Climatological mean across annual periods (one summary row)."""
     skipna = config.na_rm()
     numeric = frame.select_dtypes(include=[np.number])
@@ -268,7 +268,7 @@ def _merge_scalar_supplements(
 
 def _merge_export_supplements(
     base: pd.DataFrame,
-    config: "WeppcliffConfig",
+    config: WeppcliffConfig,
     *,
     erosion: pd.DataFrame,
     omitted: pd.DataFrame,
@@ -310,8 +310,8 @@ def _merge_export_supplements(
 
 
 def build_weather_export_frame(
-    data: "WeppcliffData",
-    config: "WeppcliffConfig",
+    data: WeppcliffData,
+    config: WeppcliffConfig,
     kind: ExportKind,
 ) -> pd.DataFrame:
     """Build a weather export table with KE/EI and omitted-storm summaries."""

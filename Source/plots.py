@@ -264,7 +264,7 @@ def _create_input_histogram_plot(
 
 def create_input_plots(var_nm, pty_nm, var_u, var_vec, dt_vec, var_qc, dt_qc, stat_nm, plot_type):
     config = get_config()
-    outdir = _plot_path(config.p, "Input", _path_label(pty_nm))
+    outdir = _plot_path(str(config.p or "Plots"), "Input", _path_label(pty_nm))
     create_directory(outdir)
 
     vec = np.asarray(var_vec, dtype=float)
@@ -302,7 +302,7 @@ def _period_bar_plot(
     filename_suffix: str,
 ) -> None:
     config = get_config()
-    outdir = _plot_path(config.p, "Output", period)
+    outdir = _plot_path(str(config.p or "Plots"), "Output", period)
     create_directory(outdir)
 
     var_vec = data.slot_df(og_df)[var_nm].values
@@ -353,7 +353,7 @@ def monthly_plots(data, og_df, gf_df, var_nm, pty_nm, var_u, stat_nm):
 
 def daily_plots(data, og_df, gf_df, var_nm, pty_nm, var_u, stat_nm, plot_type):
     config = get_config()
-    outdir = _plot_path(config.p, "Output", "Daily")
+    outdir = _plot_path(str(config.p or "Plots"), "Output", "Daily")
     create_directory(outdir)
 
     var_vec = data.slot_df(og_df)[var_nm].values
@@ -382,7 +382,7 @@ def daily_plots(data, og_df, gf_df, var_nm, pty_nm, var_u, stat_nm, plot_type):
 
 def storm_plots(data, og_df, gf_df, stat_nm):
     config = get_config()
-    outdir = _plot_path(config.p, "Output", "Storms")
+    outdir = _plot_path(str(config.p or "Plots"), "Output", "Storms")
     create_directory(outdir)
     og = data.slot_df(og_df)
     col_list = list(og.columns[1:])
@@ -403,7 +403,7 @@ def storm_plots(data, og_df, gf_df, stat_nm):
     for k, col in enumerate(col_list):
         var_vec = og[col].astype(float).values
         var_gf = None
-        if config.do_id and gf is not None:
+        if config.do_id and gf is not None and dup_mask is not None:
             var_gf = gf[col].astype(float).values
             var_gf = var_gf[~dup_mask]
         if np.nansum(~np.isnan(var_vec)) > 0:
@@ -430,7 +430,7 @@ def storm_plots(data, og_df, gf_df, stat_nm):
 
 def create_other_plots(data, stat_nm):
     config = get_config()
-    other_dir = _plot_path(config.p, "Other")
+    other_dir = _plot_path(str(config.p or "Plots"), "Other")
     create_directory(other_dir)
     if int(config.sm) == 2:
         plot_df = data.slot_df(5)
@@ -578,11 +578,11 @@ def graph_data(data: WeppcliffData) -> None:
     if config.do_verb:
         print(LR, "Plotting data...", end="")
     for sub in ("Input", "Output", "Other"):
-        create_directory(_plot_path(config.p, sub))
+        create_directory(_plot_path(str(config.p or "Plots"), sub))
 
-    stat_nm = config.fn
-    if str(stat_nm).upper() == "STATION":
-        stat_nm = data.metadata.get("STATION", "station")
+    stat_nm = str(config.fn or "station")
+    if stat_nm.upper() == "STATION":
+        stat_nm = str(data.metadata.get("STATION", "station"))
 
     _plot_input_variables(data, config, stat_nm)
     if int(config.sm) == 1:

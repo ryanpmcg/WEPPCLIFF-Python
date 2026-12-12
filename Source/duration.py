@@ -97,7 +97,7 @@ def create_duration_data(
         )
 
     dt_list = ["DT_1", "DT_2", "DT_3"]
-    dtf_list = [config.dtf1, config.dtf2, config.dtf3]
+    dtf_list = [config.dtf1 or "%Y-%m-%d %H:%M:%S", config.dtf2 or config.dtf1 or "%Y-%m-%d %H:%M:%S", config.dtf3 or config.dtf1 or "%Y-%m-%d %H:%M:%S"]
 
     for j in x:
         data[j] = _compute_slot_durations(

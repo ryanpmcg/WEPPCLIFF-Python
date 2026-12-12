@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Union
 
 import numpy as np
-import pandas as pd
 
 from .config import WeppcliffConfig
 from .data_model import WeppcliffData
@@ -22,7 +21,7 @@ I_LV_LIMS = [0, -100, 0, -90, -20, 0, 0, 0, -25]
 I_R_LIMS = [35, 1, 1, 1, 1, 30, 1, 360, 1]
 D_U_LIMS = [2000, 60, 500, 45, 60, 1432, 60, 360, 40]
 D_L_LIMS = [0, -90, 0, -90, -20, 1, 0, 0, -25]
-DAILY_LIMITS = dict(zip(NM, zip(D_U_LIMS, D_L_LIMS)))
+DAILY_LIMITS = dict(zip(NM, zip(D_U_LIMS, D_L_LIMS, strict=True), strict=True))
 
 
 def initialize_qc_data(

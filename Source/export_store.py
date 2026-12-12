@@ -201,7 +201,7 @@ def write_npz_store(path: Path, store: dict[int, Any]) -> Path:
             arrays[f"s{index}__storm_len"] = np.ascontiguousarray(item["lengths"], dtype=np.int32)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, **arrays)
+    np.savez_compressed(path, **arrays)  # type: ignore[arg-type]
     return path
 
 

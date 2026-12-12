@@ -904,17 +904,16 @@ def score_dual_panel(
     metric_family, n, detail
     """
     ctx = _ScoreCtx(experiment, engine, scenario, seed)
-    kw = {"experiment": experiment, "engine": engine, "scenario": scenario, "seed": seed}
     ymd = truth["YYYYMMDD"].astype(str).to_numpy()
     whole = np.ones(len(truth), dtype=bool)
     hole = _resolve_hole_mask(truth, missing_mask, hole_day)
 
     rows: list[dict] = []
-    rows.extend(score_pointwise_holdout(truth, imputed, missing_mask, value_cols, **kw))
+    rows.extend(score_pointwise_holdout(truth, imputed, missing_mask, value_cols, experiment=experiment, engine=engine, scenario=scenario, seed=seed))
     rows.extend(_score_pointwise_climate_means(ctx, truth, imputed, missing_mask, value_cols, ymd, whole, hole))
-    rows.extend(score_precip_holdout_and_climate(truth, imputed, missing_mask, hole, **kw))
-    rows.extend(score_storm_holdout(truth, imputed, missing_mask, value_cols, **kw))
-    rows.extend(score_wind_dual(truth, imputed, missing_mask, hole, **kw))
+    rows.extend(score_precip_holdout_and_climate(truth, imputed, missing_mask, hole, experiment=experiment, engine=engine, scenario=scenario, seed=seed))
+    rows.extend(score_storm_holdout(truth, imputed, missing_mask, value_cols, experiment=experiment, engine=engine, scenario=scenario, seed=seed))
+    rows.extend(score_wind_dual(truth, imputed, missing_mask, hole, experiment=experiment, engine=engine, scenario=scenario, seed=seed))
     rows.extend(_score_temp_order_violations(ctx, imputed, hole))
 
     df = pd.DataFrame(rows)

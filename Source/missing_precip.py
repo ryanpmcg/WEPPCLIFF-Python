@@ -137,7 +137,7 @@ def _zero_streaks(monthly: pd.DataFrame) -> list[list[int]]:
     streaks: list[list[int]] = []
     current: list[int] = []
     prev: int | None = None
-    for ym, n_evt in zip(yyyymm, counts):
+    for ym, n_evt in zip(yyyymm, counts, strict=False):
         is_zero = (not np.isfinite(n_evt)) or n_evt <= 0
         if is_zero and prev is not None and current and not _month_adjacent(prev, ym):
             streaks.append(current)

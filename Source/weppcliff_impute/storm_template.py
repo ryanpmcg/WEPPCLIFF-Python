@@ -150,7 +150,7 @@ def apply_template_to_day(
     """Generate breakpoint rows for one wet day from a donor template."""
     tpl = _resample_template(template, bps)
     start = float(tpl.start_minute if start_minute is None else start_minute)
-    max_off = float(tpl.offsets_min.max()) if len(tpl.offsets_min) else 0.0
+    max_off = float(np.max(tpl.offsets_min)) if len(tpl.offsets_min) else 0.0
     if start + max_off > 1439.0:
         start = max(1.0, 1439.0 - max_off)
     base = pd.to_datetime(str(yyyymmdd), format="%Y%m%d")

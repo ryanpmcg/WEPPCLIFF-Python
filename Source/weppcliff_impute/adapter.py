@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import warnings
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -458,8 +459,9 @@ def impute_by_cluster(
             date_index=date_index,
             dates_yyyymmdd=dates_yyyymmdd,
         )
-    except Exception:
+    except Exception as exc:
         if fallback_mean:
+            logging.getLogger(__name__).warning("Cluster PyMICE failed (%s); falling back to cluster mean.", exc)
             return _mean_fill(fil_df, value_cols, fil_df["CLUSTER"])
         raise
 
@@ -492,7 +494,8 @@ def impute_by_df(
                 partition="collect",
             )
         return fil_df
-    except Exception:
+    except Exception as exc:
         if fallback_mean:
+            logging.getLogger(__name__).warning("Full-frame PyMICE failed (%s); falling back to mean.", exc)
             return _mean_fill(fil_df, value_cols)
         raise

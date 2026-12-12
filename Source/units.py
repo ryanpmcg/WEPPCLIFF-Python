@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import List
 
 import numpy as np
 
@@ -19,7 +18,7 @@ def _f_to_c(series):
     return (series - 32) * 5 / 9
 
 
-def _vars_to_convert(config: WeppcliffConfig, exceptions: List[str]) -> List[str]:
+def _vars_to_convert(config: WeppcliffConfig, exceptions: list[str]) -> list[str]:
     exceptions_upper = [v.upper() for v in exceptions]
     if "SO_RAD" in exceptions_upper:
         base = [v for v in exceptions_upper if v != "SO_RAD"]
@@ -38,7 +37,7 @@ def _is_missing_meta(value: object) -> bool:
     return value is None or (isinstance(value, float) and np.isnan(value))
 
 
-def _apply_unit_conversions(pcp, alt, daily, meta: dict, vars_to_convert: List[str]) -> None:
+def _apply_unit_conversions(pcp, alt, daily, meta: dict, vars_to_convert: list[str]) -> None:
     for var in vars_to_convert:
         if var == "PRECIP" and "PRECIP" in pcp.columns:
             pcp["PRECIP"] = pcp["PRECIP"] * 25.4
@@ -70,7 +69,7 @@ def convert_units(
 ) -> WeppcliffData:
     """Convert English units to metric (R ``convert_units``)."""
     config.verbose("Converting units...")
-    exceptions: List[str] = config.parse_unit_vars() or []
+    exceptions: list[str] = config.parse_unit_vars() or []
     vars_to_convert = _vars_to_convert(config, exceptions)
 
     meta = data.metadata

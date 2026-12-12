@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from typing import Sequence
 
 import numpy as np
 import pandas as pd
@@ -24,7 +24,7 @@ MIDNIGHT_WRAP_TOLERANCE = 1e-6
 class CLIValidationError(Exception):
     """Raised when breakpoint validation fails before or after .cli write."""
 
-    def __init__(self, violations: Sequence["Violation"]) -> None:
+    def __init__(self, violations: Sequence[Violation]) -> None:
         self.violations = list(violations)
         preview = "; ".join(f"{v.date}: {v.message}" for v in self.violations[:5])
         extra = f" (+{len(self.violations) - 5} more)" if len(self.violations) > 5 else ""
@@ -56,7 +56,7 @@ class DayRecord:
     month: int
     year: int
     breaks_declared: int
-    breakpoints: List[Breakpoint] = field(default_factory=list)
+    breakpoints: list[Breakpoint] = field(default_factory=list)
 
 
 @dataclass
@@ -84,9 +84,9 @@ def is_breakpoint_cli(header: str) -> bool:
     return "Breaks" in header
 
 
-def validate_raw_bps(daily_df: pd.DataFrame, pcp_df: pd.DataFrame) -> List[Violation]:
+def validate_raw_bps(daily_df: pd.DataFrame, pcp_df: pd.DataFrame) -> list[Violation]:
     """Checkpoint A: slot-10 BPS must match slot-5 row counts."""
-    violations: List[Violation] = []
+    violations: list[Violation] = []
     dt = pd.to_datetime(pcp_df["DT_1"], format="mixed", errors="coerce")
     counts = dt.dt.strftime("%Y%m%d").value_counts()
 
@@ -126,9 +126,9 @@ def _parse_int_series(val) -> int:
     return int(val)
 
 
-def validate_export_bps(export) -> List[Violation]:
+def validate_export_bps(export) -> list[Violation]:
     """Checkpoint B: loop_bps / header_bps invariants on numeric export fields."""
-    violations: List[Violation] = []
+    violations: list[Violation] = []
     daily_df = export[1]
     loop_vals = pd.to_numeric(daily_df["BPS"], errors="coerce").fillna(0).astype(int)
     header_vals = pd.to_numeric(daily_df["HEADER_BPS"], errors="coerce").fillna(0).astype(int)
@@ -184,7 +184,7 @@ def simulate_day_lines(
     daily_rows: Sequence[int],
     emit_ctx,
     header_bps: int,
-) -> Tuple[SimResult, int]:
+) -> tuple[SimResult, int]:
     """
     Checkpoint C: simulate create_cli_file loop bounds for one day.
 
@@ -215,9 +215,9 @@ def simulate_day_lines(
     )
 
 
-def validate_loop_bounds(sim: SimResult, pcp_len: int) -> List[Violation]:
+def validate_loop_bounds(sim: SimResult, pcp_len: int) -> list[Violation]:
     """Validate pre-write loop indices for a single day."""
-    violations: List[Violation] = []
+    violations: list[Violation] = []
     if sim.loop_bps <= 0:
         return violations
 
@@ -264,8 +264,8 @@ def _validate_bp_start_and_signs(
     date_key: str,
     stage: str,
     check_negative_start: bool,
-) -> List[Violation]:
-    violations: List[Violation] = []
+) -> list[Violation]:
+    violations: list[Violation] = []
     if breakpoints[0].depth_mm != 0.0:
         violations.append(
             Violation(
@@ -309,8 +309,8 @@ def _validate_bp_transitions(
     date_key: str,
     stage: str,
     allow_midnight_wrap: bool,
-) -> List[Violation]:
-    violations: List[Violation] = []
+) -> list[Violation]:
+    violations: list[Violation] = []
     for j in range(1, len(breakpoints)):
         prev = breakpoints[j - 1]
         cur = breakpoints[j]
@@ -360,9 +360,9 @@ def validate_breakpoint_sequence(
     declared: int,
     allow_midnight_wrap: bool = True,
     check_negative_start: bool = True,
-) -> List[Violation]:
+) -> list[Violation]:
     """Rules 1–5 (+ optional rule 6 warn) on a day's breakpoint lines."""
-    violations: List[Violation] = []
+    violations: list[Violation] = []
     n = len(breakpoints)
 
     if n != declared:
@@ -405,7 +405,7 @@ def validate_day_emission(
     *,
     date_key: str,
     header_bps: int,
-) -> List[Violation]:
+) -> list[Violation]:
     """Validate emitted breakpoint lines for one day (rules 1–5 on content)."""
     return validate_breakpoint_sequence(
         breakpoints,
@@ -415,14 +415,14 @@ def validate_day_emission(
     )
 
 
-def parse_cli_days(path: Path | None = None, *, text: str | None = None) -> List[DayRecord]:
+def parse_cli_days(path: Path | None = None, *, text: str | None = None) -> list[DayRecord]:
     """Parse a breakpoint-format .cli file into per-day records."""
     if text is None:
         if path is None:
             raise ValueError("parse_cli_days requires path or text")
         text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
-    days: List[DayRecord] = []
+    days: list[DayRecord] = []
     i = 0
     while i < len(lines):
         m = DAILY_LINE_RE.match(lines[i])
@@ -460,9 +460,9 @@ _HEADER_MONTHLY_BOUNDS: tuple[tuple[str, float, float], ...] = (
 )
 
 
-def validate_cli_header(text: str) -> List[Violation]:
+def validate_cli_header(text: str) -> list[Violation]:
     """Rule 7: verify CLIGEN header monthly averages are finite and physically plausible."""
-    violations: List[Violation] = []
+    violations: list[Violation] = []
     lines = text.splitlines()
     for idx, line in enumerate(lines[:-1]):
         lower = line.lower()
@@ -511,10 +511,10 @@ def validate_cli_header(text: str) -> List[Violation]:
     return violations
 
 
-def validate_cli_file(path: Path, *, errors_only: bool = False) -> List[Violation]:
+def validate_cli_file(path: Path, *, errors_only: bool = False) -> list[Violation]:
     """Checkpoint D: post-write validation of an on-disk .cli file."""
     text = path.read_text(encoding="utf-8", errors="replace")
-    violations: List[Violation] = validate_cli_header(text)
+    violations: list[Violation] = validate_cli_header(text)
     if is_breakpoint_cli(text):
         for day in parse_cli_days(text=text):
             day_v = validate_breakpoint_sequence(

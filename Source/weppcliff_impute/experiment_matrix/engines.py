@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Any
 import numpy as np
 import pandas as pd
 
@@ -173,7 +174,9 @@ def _run_storm_template_engine(
     try:
         from Source.weppcliff_impute.subdaily import impute_subdaily_timeseries
 
-        out = impute_subdaily_timeseries(work_base, cols, cfg)
+        out = impute_subdaily_timeseries(
+            work_base, observed_ts=truth_with_clusters, daily_events=work_base, config=cfg
+        )
         notes = ("subdaily+storm_template",)
     except Exception:
         out = enforce_temperature_order(impute_by_cluster(work, "midastouch", cfg))
@@ -206,24 +209,23 @@ def run_panel_engine(
     """
     name = engine.value if isinstance(engine, EngineName) else str(engine)
     cols = _numeric_cols(amputed, value_cols)
-    kwargs = {"seed": seed, "lat": lat, "io": io, "kg": kg}
 
     if name == EngineName.MEAN.value:
-        return _run_mean_engine(truth_with_clusters, amputed, value_cols, cols, **kwargs)
+        return _run_mean_engine(truth_with_clusters, amputed, value_cols, cols, seed=seed, lat=lat, io=io, kg=kg)
     if name in (
         EngineName.MIDASTOUCH.value,
         EngineName.CART.value,
         EngineName.JOMO.value,
         EngineName.MIDASTOUCH_POST_CLUSTER.value,
     ):
-        return _run_fcs_engine(name, truth_with_clusters, amputed, value_cols, cols, **kwargs)
+        return _run_fcs_engine(name, truth_with_clusters, amputed, value_cols, cols, seed=seed, lat=lat, io=io, kg=kg)
     if name == EngineName.STORM_TEMPLATE_FCS.value:
-        return _run_storm_template_engine(truth_with_clusters, amputed, value_cols, cols, **kwargs)
+        return _run_storm_template_engine(truth_with_clusters, amputed, value_cols, cols, seed=seed, lat=lat, io=io, kg=kg)
 
     raise ValueError(f"unknown panel engine: {name}")
 
 
-def _flatten_workflow_result(name: str, result: object, seed: int) -> dict:
+def _flatten_workflow_result(name: str, result: Any, seed: int) -> dict:
     score = result.phigi if name == EngineName.WORKFLOW_PHIGI.value else result.legacy
     flat: dict = {
         "engine": name,

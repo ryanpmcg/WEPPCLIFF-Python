@@ -114,7 +114,7 @@ class KoppenPriorStore:
             draws = gen.multivariate_normal(means, cov)
 
         out: dict[str, float] = {}
-        for name, val in zip(vars_, draws):
+        for name, val in zip(vars_, draws, strict=False):
             if name == "TAU":
                 out[name] = float(np.clip(val, 0.02, 1.15))
             else:
