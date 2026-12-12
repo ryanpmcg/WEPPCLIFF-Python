@@ -6,4 +6,5 @@ pytest>=7.0
 numba>=0.59
 # Optional: pip install pyarrow  (needed only for -ef parquet)
 # Package name on GitHub is pymice-fcs; import remains ``import pymice``.
-pymice-fcs[ml] @ git+https://github.com/ryanpmcg/PyMICE.git
+# Pinned to verified commit for reproducible installs (replace with PyPI version once published).
+pymice-fcs[ml] @ git+https://github.com/ryanpmcg/PyMICE.git@018a909e8e53a5ffc793c4db3a20c423d25708ca

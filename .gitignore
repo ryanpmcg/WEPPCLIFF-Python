@@ -26,3 +26,8 @@ Autotest/Gapfill/AutoTutorial.quick-*
 Autotest/Gapfill/AutoTutorial.verbose-*
 Development/reports/_r_export/
 Development/reports/*.txt
+
+# Packaging & offline bundles
+build/
+dist/
+wheelhouse/

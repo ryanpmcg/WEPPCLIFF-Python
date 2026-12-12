@@ -14,7 +14,7 @@ dependencies = [
     "numpy>=1.24",
     "matplotlib>=3.7",
     "scipy>=1.10",
-    "pymice-fcs[ml] @ git+https://github.com/ryanpmcg/PyMICE.git",
+    "pymice-fcs[ml] @ git+https://github.com/ryanpmcg/PyMICE.git@018a909e8e53a5ffc793c4db3a20c423d25708ca",
 ]
 
 [project.optional-dependencies]

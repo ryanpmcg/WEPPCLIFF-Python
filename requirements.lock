@@ -1,0 +1,30 @@
+# Verified dependency lockfile for WEPPCLIFF 2.1.0 (Python 3.12)
+# Regenerate after intentional dependency upgrades:
+#   .venv/Scripts/python -m pip freeze | grep -v weppcliff > requirements.lock
+cloudpickle==3.1.3
+colorama==0.4.6; sys_platform == "win32"
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.69.1
+iniconfig==2.3.1
+joblib==1.6.0
+kiwisolver==1.5.1
+llvmlite==0.50.0
+matplotlib==3.11.2
+narwhals==2.31.0
+numba==0.68.1
+numpy==2.5.5
+packaging==26.4
+pandas==3.1.2
+pillow==13.0.0
+pluggy==1.7.0
+Pygments==2.21.0
+pymice-fcs @ git+https://github.com/ryanpmcg/PyMICE.git@018a909e8e53a5ffc793c4db3a20c423d25708ca
+pyparsing==3.3.3
+pytest==9.2.0
+python-dateutil==4.0.0
+pytz==2026.6
+scikit-learn==1.10.0
+scipy==1.18.1
+threadpoolctl==3.8.0
+tzdata==2026.6
