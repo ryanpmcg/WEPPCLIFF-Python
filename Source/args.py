@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
 from typing import Any, Optional
 
+from Source import __version__
 from Source.config import BOOLEAN_FLAGS, FLAG_NAMES, WeppcliffConfig
 from Source.paths import find_this_file
 
@@ -104,24 +106,206 @@ FLAG_TYPES: tuple[str, ...] = (
 FLAG_SECTION_STARTS: tuple[int, ...] = (1, 3, 13, 20, 26, 31, 37, 49, 57, 63, 64)
 
 
+_CONFIG_EXTRA_KEYS: frozenset[str] = frozenset(
+    {"seed", "quiet", "no_banner", "log_file", "accept_license"}
+)
+
+
+def format_version() -> str:
+    """Return single-line version string for ``--version`` / ``-V``."""
+    return f"WEPPCLIFF {__version__}"
+
+
+def format_help() -> str:
+    """Return formatted CLI usage and flag reference for ``--help`` / ``-h``."""
+    lines = [
+        f"WEPPCLIFF {__version__} — WEPP Climate File Formatter",
+        "",
+        "Usage:",
+        "  weppcliff [OPTIONS] [-flag [value] ...]",
+        "  python weppcliff.py [OPTIONS] [-flag [value] ...]",
+        "",
+        "Standard Options:",
+        "  -h, --help             Show this help message and exit (code 0)",
+        "  -V, --version          Show version string and exit (code 0)",
+        "  -q, --quiet            Suppress banner, argument table, and status output",
+        "      --no-banner        Suppress ASCII logo and license banner",
+        "      --config <file>    Load defaults from a TOML config file (CLI flags override)",
+        "      --seed <int>       Set random seed for reproducible gap filling (default: 42)",
+        "      --log-file <path>  Mirror console output to a log file",
+        "",
+        "Environment Variables:",
+        "  WEPPCLIFF_ACCEPT_LICENSE=1   Accept license agreement non-interactively (same as -la y)",
+        "",
+        "Pipeline Flags (boolean flags take no value; omit for false):",
+    ]
+    section_idx = 0
+    for counter, (flag, display_name) in enumerate(
+        zip(FLAG_NAMES, FLAG_DISPLAY_NAMES), start=1
+    ):
+        if counter in FLAG_SECTION_STARTS:
+            lines.append("")
+            lines.append(f"  {FLAG_TYPES[section_idx]}:")
+            section_idx += 1
+        arg_hint = "" if flag in BOOLEAN_FLAGS else " <val>"
+        lines.append(f"    -{flag:<8}{arg_hint:<7} {display_name}")
+    lines.extend(
+        [
+            "",
+            "Exit Codes:",
+            "  0  Success (or --help / --version)",
+            "  1  Runtime or validation error",
+            "  2  Invalid CLI option or configuration file",
+            "",
+            "Full documentation: Documentation/Manual.md",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _read_toml(path: Path) -> dict[str, Any]:
+    try:
+        import tomllib  # Python 3.11+
+    except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+        try:
+            import tomli as tomllib  # type: ignore[no-redef]
+        except ModuleNotFoundError as exc:
+            raise ValueError(
+                "--config requires Python 3.11+ (stdlib tomllib) or `pip install tomli` on Python 3.10."
+            ) from exc
+    with path.open("rb") as fh:
+        data = tomllib.load(fh)
+    if not isinstance(data, dict):
+        raise ValueError(f"Config file must contain a TOML table: {path}")
+    return data
+
+
+def load_toml_config(path: str | Path) -> dict[str, Any]:
+    """Load WEPPCLIFF settings from a TOML file (top-level or ``[weppcliff]`` table)."""
+    cfg_path = Path(path)
+    if not cfg_path.is_file():
+        raise ValueError(f"Config file not found: {cfg_path}")
+    raw = _read_toml(cfg_path)
+    section = raw.get("weppcliff") if isinstance(raw.get("weppcliff"), dict) else raw
+    allowed = set(FLAG_NAMES) | _CONFIG_EXTRA_KEYS
+    unknown = sorted(k for k in section if k not in allowed)
+    if unknown:
+        raise ValueError(f"Unknown key(s) in {cfg_path}: {', '.join(unknown)}")
+    return dict(section)
+
+
+def _apply_toml_defaults(config: WeppcliffConfig, table: dict[str, Any]) -> None:
+    for key, val in table.items():
+        if key == "seed":
+            try:
+                config.seed = int(val)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Invalid seed in config file: {val!r}") from exc
+        elif key == "quiet":
+            config.quiet = bool(val)
+        elif key == "no_banner":
+            config.no_banner = bool(val)
+        elif key == "log_file":
+            config.log_file = str(val) if val else None
+        elif key == "accept_license":
+            if bool(val):
+                config.la = "y"
+        elif key in FLAG_NAMES:
+            if isinstance(val, bool):
+                config.set_flag(key, "t" if val else "f")
+            else:
+                config.set_flag(key, str(val))
+
+
+def _cli_usage_error(message: str) -> None:
+    print(f"Error: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
 def parse_args(argv: Optional[list[str]] = None) -> WeppcliffConfig:
     """
     Parse CLI tokens from *argv* (defaults to ``sys.argv[1:]``).
 
-    Value flags use ``-flag value`` pairs. Pure boolean flags (see
-    ``BOOLEAN_FLAGS`` in ``Source.config``) are presence-based: the flag
-    alone is true; absence is false. A following bare ``t``/``f`` after a
-    boolean flag is ignored so legacy ``-qc t`` still enables the flag
-    (``-qc f`` is treated as present and therefore true — omit the flag
-    for false).
+    Supports standard options (``--help``/``-h``, ``--version``/``-V``,
+    ``--quiet``/``-q``, ``--no-banner``, ``--config <file.toml>``,
+    ``--seed <int>``, ``--log-file <path>``) alongside legacy WEPPCLIFF
+    ``-flag [value]`` pairs. Pure boolean flags (``BOOLEAN_FLAGS``) are
+    presence-based: presence is true, absence is false.
     """
     if argv is None:
         argv = sys.argv[1:]
+
+    # Immediate exit for --help / --version before loading config or files.
+    for token in argv:
+        if token in ("-h", "--help"):
+            print(format_help())
+            raise SystemExit(0)
+        if token in ("-V", "--version"):
+            print(format_version())
+            raise SystemExit(0)
+
+    config = WeppcliffConfig()
+
+    # First pass: locate --config so TOML defaults load before CLI overrides.
+    config_path: Optional[str] = None
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--config":
+            if i + 1 >= len(argv):
+                _cli_usage_error("--config requires a path to a TOML file.")
+            config_path = argv[i + 1]
+            i += 2
+            continue
+        if tok.startswith("--config="):
+            config_path = tok.split("=", 1)[1]
+            if not config_path:
+                _cli_usage_error("--config= requires a non-empty file path.")
+        i += 1
+
+    if config_path is not None:
+        try:
+            table = load_toml_config(config_path)
+            _apply_toml_defaults(config, table)
+            config.config_file = str(Path(config_path).resolve())
+        except Exception as exc:
+            _cli_usage_error(str(exc))
 
     raw: dict[str, str] = {}
     i = 0
     while i < len(argv):
         token = argv[i]
+        if token in ("--quiet", "-q"):
+            config.quiet = True
+            i += 1
+            continue
+        if token == "--no-banner":
+            config.no_banner = True
+            i += 1
+            continue
+        if token == "--config":
+            i += 2
+            continue
+        if token.startswith("--config="):
+            i += 1
+            continue
+        if token == "--seed" or token.startswith("--seed="):
+            val_str = token.split("=", 1)[1] if "=" in token else (argv[i + 1] if i + 1 < len(argv) else "")
+            if not val_str:
+                _cli_usage_error("--seed requires an integer value.")
+            try:
+                config.seed = int(val_str)
+            except ValueError:
+                _cli_usage_error(f"Invalid integer for --seed: {val_str!r}")
+            i += 1 if "=" in token else 2
+            continue
+        if token == "--log-file" or token.startswith("--log-file="):
+            val_str = token.split("=", 1)[1] if "=" in token else (argv[i + 1] if i + 1 < len(argv) else "")
+            if not val_str:
+                _cli_usage_error("--log-file requires a file path.")
+            config.log_file = val_str
+            i += 1 if "=" in token else 2
+            continue
         if token.startswith("-") and len(token) > 1:
             flag = token[1:]
             if flag in FLAG_NAMES:
@@ -145,7 +329,6 @@ def parse_args(argv: Optional[list[str]] = None) -> WeppcliffConfig:
                 raw[flag] = ""
         i += 1
 
-    config = WeppcliffConfig()
     config.args = list(argv)
     for flag, value in raw.items():
         config.set_flag(flag, value)
@@ -178,7 +361,7 @@ def early_license_agreement(config: WeppcliffConfig, argv: Optional[list[str]] =
     """
     Assign an early license-agreement value before full argument processing.
 
-    Mirrors ``early_license_agreement`` in WEPPCLIFF.R (lines 131-136).
+    Checks ``-la`` on the CLI first, then ``WEPPCLIFF_ACCEPT_LICENSE`` env var.
     """
     if argv is None:
         argv = sys.argv[1:]
@@ -188,6 +371,10 @@ def early_license_agreement(config: WeppcliffConfig, argv: Optional[list[str]] =
         idx = locations["la"] + 1
         if idx < len(argv):
             config.la = argv[idx]
+    if not config.la:
+        env_accept = os.environ.get("WEPPCLIFF_ACCEPT_LICENSE", "").strip().lower()
+        if env_accept in ("1", "y", "yes", "true", "t"):
+            config.la = "y"
 
 
 def _format_leader(display_name: str, flag: str) -> str:

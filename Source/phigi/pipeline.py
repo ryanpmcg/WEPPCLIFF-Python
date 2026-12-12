@@ -360,6 +360,50 @@ def merge_phigi_clusters(
     return out.merge(lut, on=date_col, how="left")
 
 
+def build_run_provenance(config: "WeppcliffConfig") -> dict[str, object]:
+    """Capture reproducible run metadata (version, CLI args, input SHA-256, environment)."""
+    import hashlib
+    import platform
+    from datetime import datetime, timezone
+    from importlib.metadata import PackageNotFoundError, version
+    from pathlib import Path
+
+    from Source import __version__
+
+    deps: dict[str, str] = {}
+    for pkg in ("pandas", "numpy", "scipy", "matplotlib", "numba", "pymice-fcs"):
+        try:
+            deps[pkg] = version(pkg)
+        except PackageNotFoundError:
+            continue
+
+    input_path_str = getattr(config, "current_input_file", None)
+    input_name = None
+    input_sha256 = None
+    if input_path_str:
+        p = Path(str(input_path_str))
+        input_name = p.name
+        if p.is_file():
+            h = hashlib.sha256()
+            with p.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            input_sha256 = h.hexdigest()
+
+    return {
+        "weppcliff_version": __version__,
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "cli_args": list(getattr(config, "args", []) or []),
+        "seed": int(getattr(config, "seed", 42)),
+        "config_file": getattr(config, "config_file", None),
+        "input_file": input_name,
+        "input_sha256": input_sha256,
+        "python_version": platform.python_version(),
+        "platform": platform.platform(),
+        "dependencies": deps,
+    }
+
+
 def finalize_phigi_gap_fill(config: "WeppcliffConfig") -> None:
     """
     L6 integration: set confidence tier and write ``ImputationReport`` when requested.
@@ -380,6 +424,7 @@ def finalize_phigi_gap_fill(config: "WeppcliffConfig") -> None:
             rep.confidence_tier = "medium"
         if "L6" not in rep.layers_used:
             rep.layers_used.append("L6")
+        rep.provenance = build_run_provenance(config)
         config.phigi_report = rep
 
     write_report = getattr(config, "do_ir", False) or str(config.verb).upper() == "T"

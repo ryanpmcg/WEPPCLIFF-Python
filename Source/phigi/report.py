@@ -34,6 +34,7 @@ class ImputationReport:
     weather_type_seasons_fitted: int = 0
     weather_type_components: dict[str, int] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
 
     def mark_low_confidence(self, reason: str) -> None:
         """L6: flag degraded imputation (no silent mean-fill without tier)."""
@@ -67,4 +68,5 @@ class ImputationReport:
             "weather_type_seasons_fitted": self.weather_type_seasons_fitted,
             "weather_type_components": dict(self.weather_type_components),
             "notes": list(self.notes),
+            "provenance": dict(self.provenance),
         }

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from Source.args import (
     assign_args_to_vars,
@@ -22,12 +25,54 @@ from Source.utils import stop_quietly
 from Source.workflow import parallel_execution, series_execution
 
 
+class _TeeStream:
+    """Mirror writes to primary stream and an open log file."""
+
+    def __init__(self, primary, log_fh) -> None:
+        self._primary = primary
+        self._log_fh = log_fh
+
+    def write(self, text: str) -> int:
+        if self._primary is not None:
+            self._primary.write(text)
+        self._log_fh.write(text)
+        return len(text)
+
+    def flush(self) -> None:
+        if self._primary is not None:
+            self._primary.flush()
+        self._log_fh.flush()
+
+
+@contextlib.contextmanager
+def _managed_streams(config: WeppcliffConfig):
+    """Redirect stdout/stderr to --log-file and/or silence stdout when --quiet."""
+    log_fh = None
+    orig_out, orig_err = sys.stdout, sys.stderr
+    try:
+        if config.log_file:
+            log_path = Path(config.log_file)
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_fh = log_path.open("w", encoding="utf-8")
+            primary_out = None if config.quiet else orig_out
+            sys.stdout = _TeeStream(primary_out, log_fh)
+            sys.stderr = _TeeStream(orig_err, log_fh)
+        elif config.quiet:
+            sys.stdout = io.StringIO()
+        yield
+    finally:
+        sys.stdout = orig_out
+        sys.stderr = orig_err
+        if log_fh is not None:
+            log_fh.close()
+
+
 def install_dependencies() -> None:
     root = str(find_this_file().parent)
     req = os.path.join(root, "requirements.txt")
     print("Installing Python package dependencies...")
     subprocess.check_call([sys.executable, "-m", "pip", "install", "-r", req])
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-e", root])
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-deps", "-e", root])
     print("\nDone.")
 
 
@@ -43,53 +88,62 @@ def main(config: WeppcliffConfig | None = None) -> None:
     early_license_agreement(config, config.args)
     set_config(config)
 
-    print_weppcliff_logo()
-    if str(config.la or "").upper() == "Y":
-        print_license_agreement()
-    else:
+    accepted = str(config.la or "").upper() == "Y"
+    if not accepted:
+        if config.quiet or config.no_banner:
+            raise SystemExit(
+                "License agreement required. Pass '-la y' or set WEPPCLIFF_ACCEPT_LICENSE=1."
+            )
+        print_weppcliff_logo()
         prompt_license_agreement()
 
-    assign_empty_args(config)
-    assign_args_to_vars(config, config.args)
-    create_base_directory(config)
-    set_wds(config)
+    with _managed_streams(config):
+        if accepted and not config.no_banner and not config.quiet:
+            print_weppcliff_logo()
+            print_license_agreement()
 
-    if config.tz:
-        os.environ.setdefault("TZ", str(config.tz))
+        assign_empty_args(config)
+        if not config.quiet:
+            assign_args_to_vars(config, config.args)
+        create_base_directory(config)
+        set_wds(config)
 
-    if config.is_true("fr"):
-        install_dependencies()
-        load_packages()
-        print("Installation successful. WEPPCLIFF is now ready to run.")
-        stop_quietly()
+        if config.tz:
+            os.environ.setdefault("TZ", str(config.tz))
 
-    t0 = time.perf_counter()
-    check_args(config)
-    if not config.is_true("fr"):
-        load_packages()
+        if config.is_true("fr"):
+            install_dependencies()
+            load_packages()
+            print("Installation successful. WEPPCLIFF is now ready to run.")
+            stop_quietly()
 
-    if config.f:
-        s = 1
-        fpath = config.f
-        if not os.path.isabs(fpath):
-            fpath = os.path.join(config.in_dir or config.d or "Input", fpath)
-        files = [fpath]
-    else:
-        files = load_input_directory(config)
-        s = len(files)
+        t0 = time.perf_counter()
+        check_args(config)
+        if not config.is_true("fr"):
+            load_packages()
 
-    mp_val = str(config.mp or "").strip()
-    use_parallel = s > 1 and (config.is_true("mp") or mp_val.isdigit())
-    if not use_parallel:
-        series_execution(files, s, config)
-    else:
-        parallel_execution(files, s, config)
+        if config.f:
+            s = 1
+            fpath = config.f
+            if not os.path.isabs(fpath):
+                fpath = os.path.join(config.in_dir or config.d or "Input", fpath)
+            files = [fpath]
+        else:
+            files = load_input_directory(config)
+            s = len(files)
 
-    elapsed = time.perf_counter() - t0
-    print(f"Program executed successfully in {elapsed:.2f} seconds... now exiting WEPPCLIFF script.",)
-    print()
-    print("*" * 80)
-    print()
+        mp_val = str(config.mp or "").strip()
+        use_parallel = s > 1 and (config.is_true("mp") or mp_val.isdigit())
+        if not use_parallel:
+            series_execution(files, s, config)
+        else:
+            parallel_execution(files, s, config)
+
+        elapsed = time.perf_counter() - t0
+        print(f"Program executed successfully in {elapsed:.2f} seconds... now exiting WEPPCLIFF script.")
+        print()
+        print("*" * 80)
+        print()
 
 
 def cli_entry() -> None:

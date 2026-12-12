@@ -133,6 +133,12 @@ _RUNTIME_FIELDS = frozenset(
         "fill_dates",
         "cligen_monthly",
         "phigi_report",
+        "seed",
+        "quiet",
+        "no_banner",
+        "config_file",
+        "log_file",
+        "current_input_file",
     }
 )
 
@@ -275,6 +281,14 @@ class WeppcliffConfig:
     fill_dates: Optional[List[str]] = None
     cligen_monthly: Optional[dict[str, list[float]]] = None
     phigi_report: Any = None
+
+    # --- Standard CLI options (non-legacy runtime controls) ---
+    seed: int = 42
+    quiet: bool = False
+    no_banner: bool = False
+    config_file: Optional[str] = None
+    log_file: Optional[str] = None
+    current_input_file: Optional[str] = None
 
     # --- Cached runtime flags (set by apply_runtime_flags) ---
     arg_locations: Optional[dict[str, int]] = None

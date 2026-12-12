@@ -139,6 +139,7 @@ def core_workflow(file, config: WeppcliffConfig) -> None:
 
 def _process_station(file_path: str, config_blob: bytes) -> float:
     config = pickle.loads(config_blob)
+    config.current_input_file = file_path
     os.chdir(config.home_dir or ".")
     t0 = time.perf_counter()
     file = _load_and_preprocess(file_path, config)
@@ -180,7 +181,9 @@ def series_execution(files: list[str], s: int, config: WeppcliffConfig) -> None:
             print(f"Processing {iter_n} of {s} stations... ", end="")
         else:
             print("Processing station... ", end="")
-        file = _load_and_preprocess(files[iter_n - 1], config)
+        file_path = files[iter_n - 1]
+        config.current_input_file = file_path
+        file = _load_and_preprocess(file_path, config)
         core_workflow(file, config)
         elapsed = time.perf_counter() - t0
         print(f"Completed in {elapsed:.2f} seconds.")

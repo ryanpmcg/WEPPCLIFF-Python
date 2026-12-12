@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -108,6 +110,19 @@ def _matrix_to_frame(
     return out
 
 
+@contextlib.contextmanager
+def _suppress_zero_variance_corr_warnings():
+    """Silence benign NumPy divide warnings when constant columns enter corrcoef."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r"invalid value encountered in divide",
+            category=RuntimeWarning,
+            module=r"numpy\.lib\._function_base_impl",
+        )
+        yield
+
+
 def _run_mice_on_frame(
     df: pd.DataFrame,
     *,
@@ -120,19 +135,20 @@ def _run_mice_on_frame(
     if not df.isna().any().any():
         return df
 
-    plan = build_mice_plan(
-        df,
-        imp_method=imp_method,
-        io_cap=config.io,
-        quick_impute=str(config.qi).upper() == "T",
-        im_override=config.im,
-        partition=partition,
-        seed=config.seed,
-    )
-    mids = mice(
-        **plan,
-        print=str(config.iv).upper() == "T",
-    )
+    with _suppress_zero_variance_corr_warnings():
+        plan = build_mice_plan(
+            df,
+            imp_method=imp_method,
+            io_cap=config.io,
+            quick_impute=str(config.qi).upper() == "T",
+            im_override=config.im,
+            partition=partition,
+            seed=config.seed,
+        )
+        mids = mice(
+            **plan,
+            print=str(config.iv).upper() == "T",
+        )
     completed = complete(mids, 1)
     if not isinstance(completed, np.ndarray):
         raise TypeError("expected numpy array from complete()")
@@ -240,22 +256,23 @@ def _run_jomo_block(
     methods = {block_name: mv_method}
     post = {**temperature_posts(names), **non_negative_posts(names)}
 
-    mids = mice(
-        matrix,
-        column_names=names,
-        variable_specs=specs,
-        m=1,
-        maxit=maxit,
-        method=methods,
-        blocks=blocks,
-        block_predictor_matrix=block_pred,
-        where=where,
-        post=post,
-        seed=config.seed,
-        print=str(config.iv).upper() == "T",
-        n_burn=min(50, max(20, maxit)),
-        n_iter=min(10, max(2, maxit // 5)),
-    )
+    with _suppress_zero_variance_corr_warnings():
+        mids = mice(
+            matrix,
+            column_names=names,
+            variable_specs=specs,
+            m=1,
+            maxit=maxit,
+            method=methods,
+            blocks=blocks,
+            block_predictor_matrix=block_pred,
+            where=where,
+            post=post,
+            seed=config.seed,
+            print=str(config.iv).upper() == "T",
+            n_burn=min(50, max(20, maxit)),
+            n_iter=min(10, max(2, maxit // 5)),
+        )
     completed = complete(mids, 1)
     if not isinstance(completed, np.ndarray):
         raise TypeError("expected numpy array from complete()")
@@ -296,7 +313,8 @@ def _run_2l_norm(
     if maxit_cap is not None:
         maxit = min(maxit, maxit_cap)
 
-    pred = quickpred(matrix, mincor=0.2, minpuc=0.05, column_names=names)
+    with _suppress_zero_variance_corr_warnings():
+        pred = quickpred(matrix, mincor=0.2, minpuc=0.05, column_names=names)
     blocks = make_blocks(names, partition="scatter")
     methods = {name: "2l.norm" if name in value_cols else "" for name in names}
     methods["_CLUSTER_CODE_"] = ""
@@ -306,19 +324,20 @@ def _run_2l_norm(
     type_row = np.array([0, -2] + [2] * (len(names) - 2), dtype=np.int_)
     block_pred = {name: type_row.copy() for name in names if name in value_cols}
 
-    mids = mice(
-        matrix,
-        column_names=names,
-        variable_specs=specs,
-        m=1,
-        maxit=maxit,
-        method=methods,
-        predictor_matrix=pred,
-        blocks=blocks,
-        block_predictor_matrix=block_pred,
-        seed=config.seed,
-        print=str(config.iv).upper() == "T",
-    )
+    with _suppress_zero_variance_corr_warnings():
+        mids = mice(
+            matrix,
+            column_names=names,
+            variable_specs=specs,
+            m=1,
+            maxit=maxit,
+            method=methods,
+            predictor_matrix=pred,
+            blocks=blocks,
+            block_predictor_matrix=block_pred,
+            seed=config.seed,
+            print=str(config.iv).upper() == "T",
+        )
     completed = complete(mids, 1)
     if not isinstance(completed, np.ndarray):
         raise TypeError("expected numpy array from complete()")
