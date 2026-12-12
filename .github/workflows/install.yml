@@ -86,6 +86,8 @@ jobs:
               raise SystemExit(f"{ref} installed {installed}, expected {expected}*")
           print(f"install ok ({ref or 'untagged ref'})")
           PY
+          weppcliff --version
+          weppcliff --help > /dev/null
 
   install-macos:
     name: macos-26 / Python ${{ matrix.python }}

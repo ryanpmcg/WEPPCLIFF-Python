@@ -1,0 +1,23 @@
+include LICENSE
+include README.md
+include CHANGELOG.md
+include pyproject.toml
+include requirements.txt
+include requirements.lock
+include weppcliff.py
+include Documentation/Manual.md
+include Documentation/README.md
+recursive-include priors *
+recursive-include Installer *
+recursive-include Source *.json
+
+prune Development
+prune Autotest
+prune JOSS-PAPER
+prune Documentation/Planning
+prune Output
+prune Export
+prune Plots
+prune wheelhouse
+prune .github
+global-exclude __pycache__ *.py[cod] .DS_Store *.cli.invalid

@@ -1,0 +1,105 @@
+name: CI & Release Gates
+
+on:
+  push:
+    branches: [main, v2.1, "fix/**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main, v2.1]
+  workflow_dispatch:
+
+concurrency:
+  group: weppcliff-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install --no-deps -e .
+      - name: Run unit test suite
+        shell: bash
+        run: |
+          python -m pytest Development/tests \
+            --ignore=Development/tests/test_gapfill_autotutorial.py \
+            -q -p no:cacheprovider
+
+  security-audit:
+    name: Dependency security audit
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies and pip-audit
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pip-audit
+          python -m pip install --no-deps -e .
+      - name: Audit installed packages
+        shell: bash
+        run: |
+          pip-audit --desc on
+
+  release-smoke-and-packaging:
+    name: Release smoke tests & artifact hygiene
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies and build tools
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt build setuptools wheel
+          python -m pip install --no-deps -e .
+      - name: Run full gap-fill smoke suite
+        shell: bash
+        run: |
+          python -m pytest Development/tests/test_gapfill_autotutorial.py -q -p no:cacheprovider
+      - name: Build sdist and wheel & verify exclusions
+        shell: bash
+        run: |
+          python -m build --no-isolation
+          python - <<'PY'
+          import tarfile, zipfile
+          from pathlib import Path
+
+          forbidden = ("Development/", "Autotest/", "JOSS-PAPER/", "Documentation/Planning/")
+          sdists = list(Path("dist").glob("*.tar.gz"))
+          wheels = list(Path("dist").glob("*.whl"))
+          assert sdists and wheels, "expected sdist and wheel in dist/"
+
+          with tarfile.open(sdists[0], "r:gz") as tf:
+              names = tf.getnames()
+          for bad in forbidden:
+              leaks = [n for n in names if f"/{bad}" in n]
+              assert not leaks, f"sdist leaked internal path {bad}: {leaks[:3]}"
+
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = zf.namelist()
+          for bad in forbidden:
+              leaks = [n for n in names if n.startswith(bad)]
+              assert not leaks, f"wheel leaked internal path {bad}: {leaks[:3]}"
+
+          print(f"Release artifacts verified clean: {sdists[0].name}, {wheels[0].name}")
+          PY
