@@ -80,6 +80,85 @@ def _storm_dataframe(data: "WeppcliffData", config: "WeppcliffConfig") -> pd.Dat
     return frame
 
 
+_TS_PERIOD_SPECS: dict[str, tuple[str, str]] = {
+    "daily_ts": ("YYYYMMDD", "%Y%m%d"),
+    "monthly_ts": ("YYYYMM", "%Y%m"),
+    "annual_ts": ("YYYY", "%Y"),
+}
+
+
+def _aggregate_ts_period(
+    keyed: pd.DataFrame,
+    dt: pd.Series,
+    cols: list[str],
+    key_col: str,
+    fmt: str,
+    skipna: bool,
+) -> pd.DataFrame:
+    keyed.insert(0, key_col, dt.dt.strftime(fmt).values)
+    return (
+        keyed.groupby(key_col, as_index=False)[cols]
+        .agg(lambda s: s.sum(skipna=skipna))
+        .sort_values(key_col)
+        .reset_index(drop=True)
+    )
+
+
+def _aggregate_climatology_period(
+    keyed: pd.DataFrame,
+    dt: pd.Series,
+    cols: list[str],
+    kind: ExportKind,
+    skipna: bool,
+) -> pd.DataFrame:
+    if kind == "monthly_mean":
+        keyed["YYYYMM"] = dt.dt.strftime("%Y%m").values
+        totals = keyed.groupby("YYYYMM")[cols].agg(lambda s: s.sum(skipna=skipna)).reset_index()
+        totals["MM"] = pd.to_datetime(totals["YYYYMM"] + "01", format="%Y%m%d").dt.month
+        return (
+            totals.groupby("MM", as_index=False)[cols]
+            .agg(lambda s: s.mean(skipna=skipna))
+            .sort_values("MM")
+            .reset_index(drop=True)
+        )
+
+    if kind == "biweekly_mean":
+        keyed["YYYYMM"] = dt.dt.strftime("%Y%m").values
+        keyed["HALF"] = np.where(dt.dt.day <= 15, 1, 2)
+        totals = (
+            keyed.groupby(["YYYYMM", "HALF"])[cols]
+            .agg(lambda s: s.sum(skipna=skipna))
+            .reset_index()
+        )
+        totals["MM"] = pd.to_datetime(totals["YYYYMM"] + "01", format="%Y%m%d").dt.month
+        return (
+            totals.groupby(["MM", "HALF"], as_index=False)[cols]
+            .agg(lambda s: s.mean(skipna=skipna))
+            .sort_values(["MM", "HALF"])
+            .reset_index(drop=True)
+        )
+
+    keyed["YYYY"] = dt.dt.strftime("%Y").values
+    annual_totals = keyed.groupby("YYYY")[cols].agg(lambda s: s.sum(skipna=skipna))
+    mean_row = annual_totals[cols].agg(lambda s: s.mean(skipna=skipna))
+    out = pd.DataFrame([mean_row.to_dict()])
+    out.insert(0, "STATISTIC", "MEAN")
+    return out
+
+
+def _aggregate_period_totals(
+    keyed: pd.DataFrame,
+    dt: pd.Series,
+    cols: list[str],
+    kind: ExportKind,
+    skipna: bool,
+) -> pd.DataFrame:
+    if kind in _TS_PERIOD_SPECS:
+        key_col, fmt = _TS_PERIOD_SPECS[kind]
+        return _aggregate_ts_period(keyed, dt, cols, key_col, fmt, skipna)
+    return _aggregate_climatology_period(keyed, dt, cols, kind, skipna)
+
+
 def aggregate_omitted_storms(
     storm_df: pd.DataFrame,
     config: "WeppcliffConfig",
@@ -95,77 +174,7 @@ def aggregate_omitted_storms(
     omitted = _storm_omission_flags(storm_df.loc[valid], config).reset_index(drop=True)
     dt = dt.loc[valid].reset_index(drop=True)
     keyed = pd.DataFrame({OMITTED_STORMS_COL: omitted})
-
-    if kind == "daily_ts":
-        keyed.insert(0, "YYYYMMDD", dt.dt.strftime("%Y%m%d").values)
-        return (
-            keyed.groupby("YYYYMMDD", as_index=False)[OMITTED_STORMS_COL]
-            .agg(lambda s: s.sum(skipna=skipna))
-            .sort_values("YYYYMMDD")
-            .reset_index(drop=True)
-        )
-
-    if kind == "monthly_ts":
-        keyed.insert(0, "YYYYMM", dt.dt.strftime("%Y%m").values)
-        return (
-            keyed.groupby("YYYYMM", as_index=False)[OMITTED_STORMS_COL]
-            .agg(lambda s: s.sum(skipna=skipna))
-            .sort_values("YYYYMM")
-            .reset_index(drop=True)
-        )
-
-    if kind == "annual_ts":
-        keyed.insert(0, "YYYY", dt.dt.strftime("%Y").values)
-        return (
-            keyed.groupby("YYYY", as_index=False)[OMITTED_STORMS_COL]
-            .agg(lambda s: s.sum(skipna=skipna))
-            .sort_values("YYYY")
-            .reset_index(drop=True)
-        )
-
-    if kind == "monthly_mean":
-        keyed["YYYYMM"] = dt.dt.strftime("%Y%m").values
-        monthly_totals = keyed.groupby("YYYYMM")[OMITTED_STORMS_COL].agg(
-            lambda s: s.sum(skipna=skipna),
-        )
-        monthly_totals = monthly_totals.reset_index()
-        monthly_totals["MM"] = pd.to_datetime(
-            monthly_totals["YYYYMM"] + "01",
-            format="%Y%m%d",
-        ).dt.month
-        return (
-            monthly_totals.groupby("MM", as_index=False)[OMITTED_STORMS_COL]
-            .agg(lambda s: s.mean(skipna=skipna))
-            .sort_values("MM")
-            .reset_index(drop=True)
-        )
-
-    if kind == "biweekly_mean":
-        keyed["YYYYMM"] = dt.dt.strftime("%Y%m").values
-        keyed["HALF"] = np.where(dt.dt.day <= 15, 1, 2)
-        biweekly_totals = keyed.groupby(["YYYYMM", "HALF"])[OMITTED_STORMS_COL].agg(
-            lambda s: s.sum(skipna=skipna),
-        )
-        biweekly_totals = biweekly_totals.reset_index()
-        biweekly_totals["MM"] = pd.to_datetime(
-            biweekly_totals["YYYYMM"] + "01",
-            format="%Y%m%d",
-        ).dt.month
-        return (
-            biweekly_totals.groupby(["MM", "HALF"], as_index=False)[OMITTED_STORMS_COL]
-            .agg(lambda s: s.mean(skipna=skipna))
-            .sort_values(["MM", "HALF"])
-            .reset_index(drop=True)
-        )
-
-    keyed["YYYY"] = dt.dt.strftime("%Y").values
-    annual_totals = keyed.groupby("YYYY")[OMITTED_STORMS_COL].agg(
-        lambda s: s.sum(skipna=skipna),
-    )
-    mean_row = annual_totals.agg(lambda s: s.mean(skipna=skipna))
-    out = pd.DataFrame([{OMITTED_STORMS_COL: mean_row}])
-    out.insert(0, "STATISTIC", "MEAN")
-    return out
+    return _aggregate_period_totals(keyed, dt, [OMITTED_STORMS_COL], kind, skipna)
 
 
 def aggregate_erosion_indices(
@@ -188,77 +197,10 @@ def aggregate_erosion_indices(
     keyed = pd.DataFrame({c: storm_df.loc[valid, c].to_numpy() for c in cols})
     dt = dt.loc[valid].reset_index(drop=True)
     keyed = keyed.reset_index(drop=True)
-
     if keyed.empty:
         return pd.DataFrame()
 
-    if kind == "daily_ts":
-        keyed.insert(0, "YYYYMMDD", dt.dt.strftime("%Y%m%d").values)
-        return (
-            keyed.groupby("YYYYMMDD", as_index=False)[cols]
-            .agg(lambda s: s.sum(skipna=skipna))
-            .sort_values("YYYYMMDD")
-            .reset_index(drop=True)
-        )
-
-    if kind == "monthly_ts":
-        keyed.insert(0, "YYYYMM", dt.dt.strftime("%Y%m").values)
-        return (
-            keyed.groupby("YYYYMM", as_index=False)[cols]
-            .agg(lambda s: s.sum(skipna=skipna))
-            .sort_values("YYYYMM")
-            .reset_index(drop=True)
-        )
-
-    if kind == "annual_ts":
-        keyed.insert(0, "YYYY", dt.dt.strftime("%Y").values)
-        return (
-            keyed.groupby("YYYY", as_index=False)[cols]
-            .agg(lambda s: s.sum(skipna=skipna))
-            .sort_values("YYYY")
-            .reset_index(drop=True)
-        )
-
-    if kind == "monthly_mean":
-        keyed["YYYYMM"] = dt.dt.strftime("%Y%m").values
-        monthly_totals = keyed.groupby("YYYYMM")[cols].agg(lambda s: s.sum(skipna=skipna))
-        monthly_totals = monthly_totals.reset_index()
-        monthly_totals["MM"] = pd.to_datetime(
-            monthly_totals["YYYYMM"] + "01",
-            format="%Y%m%d",
-        ).dt.month
-        return (
-            monthly_totals.groupby("MM", as_index=False)[cols]
-            .agg(lambda s: s.mean(skipna=skipna))
-            .sort_values("MM")
-            .reset_index(drop=True)
-        )
-
-    if kind == "biweekly_mean":
-        keyed["YYYYMM"] = dt.dt.strftime("%Y%m").values
-        keyed["HALF"] = np.where(dt.dt.day <= 15, 1, 2)
-        biweekly_totals = keyed.groupby(["YYYYMM", "HALF"])[cols].agg(
-            lambda s: s.sum(skipna=skipna),
-        )
-        biweekly_totals = biweekly_totals.reset_index()
-        biweekly_totals["MM"] = pd.to_datetime(
-            biweekly_totals["YYYYMM"] + "01",
-            format="%Y%m%d",
-        ).dt.month
-        return (
-            biweekly_totals.groupby(["MM", "HALF"], as_index=False)[cols]
-            .agg(lambda s: s.mean(skipna=skipna))
-            .sort_values(["MM", "HALF"])
-            .reset_index(drop=True)
-        )
-
-    # annual_mean — mean of annual totals across years
-    keyed["YYYY"] = dt.dt.strftime("%Y").values
-    annual_totals = keyed.groupby("YYYY")[cols].agg(lambda s: s.sum(skipna=skipna))
-    mean_row = annual_totals[cols].agg(lambda s: s.mean(skipna=skipna))
-    out = pd.DataFrame([mean_row.to_dict()])
-    out.insert(0, "STATISTIC", "MEAN")
-    return out
+    return _aggregate_period_totals(keyed, dt, cols, kind, skipna)
 
 
 def _build_biweekly_weather_frame(
@@ -308,6 +250,22 @@ def _mean_across_periods(frame: pd.DataFrame, config: "WeppcliffConfig") -> pd.D
     return out
 
 
+def _merge_scalar_supplements(
+    out: pd.DataFrame,
+    erosion: pd.DataFrame,
+    omitted: pd.DataFrame,
+) -> pd.DataFrame:
+    if not omitted.empty and OMITTED_STORMS_COL in omitted.columns:
+        out[OMITTED_STORMS_COL] = omitted[OMITTED_STORMS_COL].iloc[0]
+    elif OMITTED_STORMS_COL not in out.columns:
+        out[OMITTED_STORMS_COL] = 0
+    if not erosion.empty:
+        for col in erosion.columns:
+            if col != "STATISTIC" and col not in out.columns:
+                out[col] = erosion[col].iloc[0]
+    return out
+
+
 def _merge_export_supplements(
     base: pd.DataFrame,
     config: "WeppcliffConfig",
@@ -318,19 +276,8 @@ def _merge_export_supplements(
 ) -> pd.DataFrame:
     """Merge KE/EI totals and omitted-storm counts onto a weather export frame."""
     out = base.copy()
-
     if merge_keys is None:
-        if not omitted.empty and OMITTED_STORMS_COL in omitted.columns:
-            out[OMITTED_STORMS_COL] = omitted[OMITTED_STORMS_COL].iloc[0]
-        elif OMITTED_STORMS_COL not in out.columns:
-            out[OMITTED_STORMS_COL] = 0
-        if not erosion.empty:
-            for col in erosion.columns:
-                if col == "STATISTIC":
-                    continue
-                if col not in out.columns:
-                    out[col] = erosion[col].iloc[0]
-        return out
+        return _merge_scalar_supplements(out, erosion, omitted)
 
     for key in merge_keys:
         out[key] = out[key].astype(str)

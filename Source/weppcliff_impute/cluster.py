@@ -138,6 +138,37 @@ def _quickpred_stability(
     return float(np.mean(hits[base_edges] / n_boot))
 
 
+def _is_granularity_feasible(
+    gran: Granularity,
+    labels: NDArray[np.int_],
+    value_matrix: NDArray[np.float64] | None,
+    complete_row: NDArray[np.bool_] | None,
+    *,
+    n_min: int,
+    min_stability: float,
+    seed: int,
+) -> bool:
+    if complete_row is None:
+        counts = [int(np.sum(labels == cid)) for cid in np.unique(labels)]
+        return min(counts) >= n_min
+
+    min_n = _min_complete_per_cluster(labels, complete_row)
+    if min_n < n_min or value_matrix is None:
+        return False
+
+    obs = value_matrix[complete_row]
+    if obs.shape[0] < n_min:
+        return False
+
+    noise = _mean_within_cluster_cv(value_matrix, labels, complete_row)
+    adjusted_min = int(n_min * (1.0 + min(noise, 1.0)))
+    if min_n < adjusted_min:
+        return False
+
+    stability = _quickpred_stability(obs, seed=seed)
+    return not (stability < min_stability and gran != _COARSEST)
+
+
 def select_cluster_granularity(
     dates_yyyymmdd: list[str],
     value_matrix: NDArray[np.float64] | None = None,
@@ -162,33 +193,17 @@ def select_cluster_granularity(
 
     chosen: Granularity = _COARSEST
     for gran in GRANULARITY_ORDER:
-        labels = candidates[gran]
-        if complete_row is None:
-            counts = [int(np.sum(labels == cid)) for cid in np.unique(labels)]
-            if min(counts) >= n_min:
-                chosen = gran
-                break
-            continue
-
-        min_n = _min_complete_per_cluster(labels, complete_row)
-        if min_n < n_min:
-            continue
-
-        obs = value_matrix[complete_row]
-        if obs.shape[0] < n_min:
-            continue
-
-        noise = _mean_within_cluster_cv(value_matrix, labels, complete_row)
-        adjusted_min = int(n_min * (1.0 + min(noise, 1.0)))
-        if min_n < adjusted_min:
-            continue
-
-        stability = _quickpred_stability(obs, seed=seed)
-        if stability < min_stability and gran != _COARSEST:
-            continue
-
-        chosen = gran
-        break
+        if _is_granularity_feasible(
+            gran,
+            candidates[gran],
+            value_matrix,
+            complete_row,
+            n_min=n_min,
+            min_stability=min_stability,
+            seed=seed,
+        ):
+            chosen = gran
+            break
 
     return chosen, candidates[chosen]
 

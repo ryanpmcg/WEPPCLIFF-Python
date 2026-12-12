@@ -118,37 +118,21 @@ def capture_truth_snapshot(data: WeppcliffData) -> TruthSnapshot:
     return TruthSnapshot(daily=daily, precip=precip)
 
 
-def build_pre_gapfill_data(
-    input_path: Path,
-    config: WeppcliffConfig,
-) -> WeppcliffData:
-    """Run the real workflow up to (but not including) ``fill_workflow``."""
+def _run_pre_gapfill_pipeline(file: Any, config: WeppcliffConfig) -> WeppcliffData:
+    """Execute pre-gapfill preprocessing, QC, storm, daily, and precip stages."""
     from Source.daily import annual_summary, process_daily_data
     from Source.duration import create_duration_data
     from Source.erosion import calculate_erosion_indices
-    from Source.io import check_input_format, load_input_file
+    from Source.precip import aggregate_precip_data, process_precip_data
     from Source.preprocess import (
         convert_data,
         preserve_missing_data,
-        preprocess_file,
         remove_missing_datetime_rows,
         store_data,
     )
-    from Source.precip import aggregate_precip_data, process_precip_data
     from Source.quality import initialize_qc_data, quality_check_inputs, quality_check_outputs
-    from Source.storms import break_storms, trim_data
+    from Source.storms import trim_data
     from Source.units import convert_units
-    from Source.workflow import _load_and_preprocess
-
-    set_config(config)
-    config.apply_runtime_flags()
-    config.do_id = True
-    config.id = "t"
-
-    config.f = input_path.name
-    if not config.d:
-        config.d = str(input_path.parent)
-    file = _load_and_preprocess(config.f, config)
 
     x = [1, 3]
     data = store_data(file, config)
@@ -175,9 +159,89 @@ def build_pre_gapfill_data(
     return data
 
 
+def build_pre_gapfill_data(
+    input_path: Path,
+    config: WeppcliffConfig,
+) -> WeppcliffData:
+    """Run the real workflow up to (but not including) ``fill_workflow``."""
+    from Source.workflow import _load_and_preprocess
+
+    set_config(config)
+    config.apply_runtime_flags()
+    config.do_id = True
+    config.id = "t"
+
+    config.f = input_path.name
+    if not config.d:
+        config.d = str(input_path.parent)
+    file = _load_and_preprocess(config.f, config)
+    return _run_pre_gapfill_pipeline(file, config)
+
+
 def _complete_day_mask(daily: pd.DataFrame) -> np.ndarray:
     cols = [c for c in ALL_DAILY_SCORE_VARS if c in daily.columns]
     return daily[cols].notna().all(axis=1).to_numpy(dtype=bool)
+
+
+def _plan_seasonal_gap(
+    ymd: pd.Series,
+    complete: np.ndarray,
+    eligible: list[str],
+    rng: np.random.Generator,
+    gap_days: int,
+) -> HoldoutPlan:
+    dt = pd.to_datetime(ymd, format="%Y%m%d", errors="coerce")
+    summer = dt.dt.month.isin([6, 7, 8]).to_numpy() & complete
+    idx = np.where(summer)[0]
+    if len(idx) < gap_days:
+        start = max(0, len(eligible) // 3)
+        pick = set(ymd.iloc[start : start + gap_days].tolist())
+    else:
+        start = int(rng.integers(0, max(len(idx) - gap_days, 1)))
+        pick = set(ymd.iloc[idx[start] : idx[start] + gap_days].tolist())
+    return HoldoutPlan(
+        scenario=CompareScenario.SEASONAL_GAP,
+        holdout_ymd=pick,
+        notes=[f"{gap_days}-day contiguous summer gap"],
+    )
+
+
+def _plan_sparse_donors(
+    ymd: pd.Series,
+    complete: np.ndarray,
+    rng: np.random.Generator,
+    fraction: float,
+) -> HoldoutPlan:
+    month = pd.to_datetime(ymd, format="%Y%m%d", errors="coerce").dt.month
+    target_month = int(rng.choice([1, 2, 7, 8]))
+    in_month = (month == target_month).to_numpy() & complete
+    pool = ymd[in_month].tolist()
+    n = max(10, int(len(pool) * min(fraction * 2.5, 0.5)))
+    pick = set(rng.choice(pool, size=min(n, len(pool)), replace=False).tolist())
+    return HoldoutPlan(
+        scenario=CompareScenario.SPARSE_DONORS,
+        holdout_ymd=pick,
+        notes=[f"sparse mask in month {target_month} ({n} days)"],
+    )
+
+
+def _plan_sorad_corrupt_summer(
+    ymd: pd.Series,
+    complete: np.ndarray,
+    rng: np.random.Generator,
+    fraction: float,
+) -> HoldoutPlan:
+    dt = pd.to_datetime(ymd, format="%Y%m%d", errors="coerce")
+    summer = dt.dt.month.isin([6, 7, 8]).to_numpy() & complete
+    corrupt = set(ymd[summer].tolist())
+    n_score = max(5, int(len(corrupt) * fraction))
+    score_days = set(rng.choice(sorted(corrupt), size=min(n_score, len(corrupt)), replace=False).tolist())
+    return HoldoutPlan(
+        scenario=CompareScenario.SORAD_CORRUPT_SUMMER,
+        holdout_ymd=score_days,
+        corrupt_ymd=corrupt,
+        notes=[f"corrupt SO_RAD x0.1 on {len(corrupt)} summer days; score {n_score}"],
+    )
 
 
 def build_holdout_plan(
@@ -198,48 +262,12 @@ def build_holdout_plan(
         n = max(5, int(len(eligible) * fraction))
         pick = set(rng.choice(eligible, size=min(n, len(eligible)), replace=False).tolist())
         return HoldoutPlan(scenario=scenario, holdout_ymd=pick, notes=[f"random {n} complete days"])
-
     if scenario == CompareScenario.SEASONAL_GAP:
-        dt = pd.to_datetime(ymd, format="%Y%m%d", errors="coerce")
-        summer = dt.dt.month.isin([6, 7, 8]).to_numpy() & complete
-        idx = np.where(summer)[0]
-        if len(idx) < gap_days:
-            start = max(0, len(eligible) // 3)
-            pick = set(ymd.iloc[start : start + gap_days].tolist())
-        else:
-            start = int(rng.integers(0, max(len(idx) - gap_days, 1)))
-            pick = set(ymd.iloc[idx[start] : idx[start] + gap_days].tolist())
-        return HoldoutPlan(
-            scenario=scenario,
-            holdout_ymd=pick,
-            notes=[f"{gap_days}-day contiguous summer gap"],
-        )
-
+        return _plan_seasonal_gap(ymd, complete, eligible, rng, gap_days)
     if scenario == CompareScenario.SPARSE_DONORS:
-        month = pd.to_datetime(ymd, format="%Y%m%d", errors="coerce").dt.month
-        target_month = int(rng.choice([1, 2, 7, 8]))
-        in_month = (month == target_month).to_numpy() & complete
-        pool = ymd[in_month].tolist()
-        n = max(10, int(len(pool) * min(fraction * 2.5, 0.5)))
-        pick = set(rng.choice(pool, size=min(n, len(pool)), replace=False).tolist())
-        return HoldoutPlan(
-            scenario=scenario,
-            holdout_ymd=pick,
-            notes=[f"sparse mask in month {target_month} ({n} days)"],
-        )
-
+        return _plan_sparse_donors(ymd, complete, rng, fraction)
     if scenario == CompareScenario.SORAD_CORRUPT_SUMMER:
-        dt = pd.to_datetime(ymd, format="%Y%m%d", errors="coerce")
-        summer = dt.dt.month.isin([6, 7, 8]).to_numpy() & complete
-        corrupt = set(ymd[summer].tolist())
-        n_score = max(5, int(len(corrupt) * fraction))
-        score_days = set(rng.choice(sorted(corrupt), size=min(n_score, len(corrupt)), replace=False).tolist())
-        return HoldoutPlan(
-            scenario=scenario,
-            holdout_ymd=score_days,
-            corrupt_ymd=corrupt,
-            notes=[f"corrupt SO_RAD x0.1 on {len(corrupt)} summer days; score {n_score}"],
-        )
+        return _plan_sorad_corrupt_summer(ymd, complete, rng, fraction)
 
     raise ValueError(f"unknown scenario: {scenario}")
 
@@ -361,18 +389,13 @@ def _score_i30_ei(
     return i30_bias, ei_bias, notes
 
 
-def score_engine(
-    truth: TruthSnapshot,
-    filled: WeppcliffData,
-    plan: HoldoutPlan,
-    *,
-    engine: str,
-) -> EngineScore:
-    dly = _daily_after_fill(filled)
-    score_days = plan.holdout_ymd if plan.scenario != CompareScenario.SORAD_CORRUPT_SUMMER else plan.corrupt_ymd
-    ymd_list = sorted(score_days)
-    truth_sub = truth.daily[truth.daily["YYYYMMDD"].isin(ymd_list)].copy()
-    fill_sub = dly[dly["YYYYMMDD"].isin(ymd_list)].copy()
+def _compute_daily_rmse(
+    truth_daily: pd.DataFrame,
+    filled_daily: pd.DataFrame,
+    ymd_list: list[str],
+) -> dict[str, float]:
+    truth_sub = truth_daily[truth_daily["YYYYMMDD"].isin(ymd_list)].copy()
+    fill_sub = filled_daily[filled_daily["YYYYMMDD"].isin(ymd_list)].copy()
     daily_rmse: dict[str, float] = {}
     for var in ALL_DAILY_SCORE_VARS:
         if var not in truth_sub.columns or var not in fill_sub.columns:
@@ -385,10 +408,16 @@ def score_engine(
         tvals = pd.to_numeric(merged[f"{var}_t"], errors="coerce").to_numpy(dtype=np.float64)
         fvals = pd.to_numeric(merged[f"{var}_f"], errors="coerce").to_numpy(dtype=np.float64)
         daily_rmse[var] = rmse(tvals, fvals)
+    return daily_rmse
 
-    wet_days = _wet_holdout_days(truth, plan.holdout_ymd)
-    precip_cmp = truth.daily.loc[truth.daily["YYYYMMDD"].isin(ymd_list), ["YYYYMMDD", "PRECIP"]].merge(
-        dly.loc[dly["YYYYMMDD"].isin(ymd_list), ["YYYYMMDD", "PRECIP", "BPS", "ELEN"]],
+
+def _score_daily_precip(
+    truth_daily: pd.DataFrame,
+    filled_daily: pd.DataFrame,
+    ymd_list: list[str],
+) -> dict[str, float]:
+    precip_cmp = truth_daily.loc[truth_daily["YYYYMMDD"].isin(ymd_list), ["YYYYMMDD", "PRECIP"]].merge(
+        filled_daily.loc[filled_daily["YYYYMMDD"].isin(ymd_list), ["YYYYMMDD", "PRECIP", "BPS", "ELEN"]],
         on="YYYYMMDD",
         suffixes=("_t", "_f"),
         how="inner",
@@ -397,7 +426,7 @@ def score_engine(
     predicted_precip = pd.to_numeric(precip_cmp["PRECIP_f"], errors="coerce").fillna(0).to_numpy(dtype=np.float64)
     event_t = (actual_precip > 0).astype(float)
     event_p_bin = (predicted_precip > 0).astype(float)
-    precip_scores = score_precip_holdout(
+    return score_precip_holdout(
         dates=np.asarray(precip_cmp["YYYYMMDD"].astype(str), dtype=str),
         actual_event=event_t,
         predicted_event=event_p_bin,
@@ -407,6 +436,20 @@ def score_engine(
         holdout_mask=np.ones(len(event_t), dtype=bool),
     )
 
+
+def score_engine(
+    truth: TruthSnapshot,
+    filled: WeppcliffData,
+    plan: HoldoutPlan,
+    *,
+    engine: str,
+) -> EngineScore:
+    dly = _daily_after_fill(filled)
+    score_days = plan.holdout_ymd if plan.scenario != CompareScenario.SORAD_CORRUPT_SUMMER else plan.corrupt_ymd
+    ymd_list = sorted(score_days)
+    daily_rmse = _compute_daily_rmse(truth.daily, dly, ymd_list)
+    wet_days = _wet_holdout_days(truth, plan.holdout_ymd)
+    precip_scores = _score_daily_precip(truth.daily, dly, ymd_list)
     i30_bias, ei_bias, er_notes = _score_i30_ei(truth, filled, wet_days)
 
     return EngineScore(
@@ -432,15 +475,10 @@ def _pick_winner(phigi_val: float, legacy_val: float, *, lower_is_better: bool =
     return "phigi" if phigi_val > legacy_val else "legacy"
 
 
-def compare_engines_on_kmqe(
+def _resolve_compare_config(
     input_path: Path,
-    scenario: CompareScenario,
-    *,
-    fraction: float = 0.10,
-    seed: int = 0,
-    config: WeppcliffConfig | None = None,
-) -> FairCompareResult:
-    """Run full ``fill_workflow`` for PHIGI and legacy on the same masked KMQE record."""
+    config: WeppcliffConfig | None,
+) -> WeppcliffConfig:
     from Source.args import assign_empty_args
 
     cfg = config or WeppcliffConfig(
@@ -459,22 +497,10 @@ def compare_engines_on_kmqe(
     repo_root = input_path.resolve().parents[1] if input_path.parent.name == "Input" else input_path.parent
     cfg.home_dir = str(repo_root)
     assign_empty_args(cfg)
+    return cfg
 
-    base = build_pre_gapfill_data(input_path, cfg)
-    truth = capture_truth_snapshot(base)
-    plan = build_holdout_plan(truth, scenario, fraction=fraction, seed=seed)
 
-    phigi_data = deep_copy_data(base)
-    legacy_data = deep_copy_data(base)
-    apply_holdout_plan(phigi_data, plan)
-    apply_holdout_plan(legacy_data, plan)
-
-    phigi_out = run_gapfill_engine(phigi_data, gf="phigi")
-    legacy_out = run_gapfill_engine(legacy_data, gf="legacy")
-
-    phigi_score = score_engine(truth, phigi_out, plan, engine="phigi")
-    legacy_score = score_engine(truth, legacy_out, plan, engine="legacy")
-
+def _compute_winners(phigi_score: EngineScore, legacy_score: EngineScore) -> dict[str, str]:
     winners: dict[str, str] = {}
     for var in ALL_DAILY_SCORE_VARS:
         if var in phigi_score.daily_rmse and var in legacy_score.daily_rmse:
@@ -492,12 +518,39 @@ def compare_engines_on_kmqe(
                 winners[key] = _pick_winner(phigi_score.precip[key], legacy_score.precip[key])
     winners["i30_bias"] = _pick_winner(phigi_score.i30_mean_rel_bias, legacy_score.i30_mean_rel_bias)
     winners["ei_bias"] = _pick_winner(phigi_score.ei_mean_rel_bias, legacy_score.ei_mean_rel_bias)
+    return winners
+
+
+def compare_engines_on_kmqe(
+    input_path: Path,
+    scenario: CompareScenario,
+    *,
+    fraction: float = 0.10,
+    seed: int = 0,
+    config: WeppcliffConfig | None = None,
+) -> FairCompareResult:
+    """Run full ``fill_workflow`` for PHIGI and legacy on the same masked KMQE record."""
+    cfg = _resolve_compare_config(input_path, config)
+    base = build_pre_gapfill_data(input_path, cfg)
+    truth = capture_truth_snapshot(base)
+    plan = build_holdout_plan(truth, scenario, fraction=fraction, seed=seed)
+
+    phigi_data = deep_copy_data(base)
+    legacy_data = deep_copy_data(base)
+    apply_holdout_plan(phigi_data, plan)
+    apply_holdout_plan(legacy_data, plan)
+
+    phigi_out = run_gapfill_engine(phigi_data, gf="phigi")
+    legacy_out = run_gapfill_engine(legacy_data, gf="legacy")
+
+    phigi_score = score_engine(truth, phigi_out, plan, engine="phigi")
+    legacy_score = score_engine(truth, legacy_out, plan, engine="legacy")
 
     return FairCompareResult(
         scenario=scenario.value,
         phigi=phigi_score,
         legacy=legacy_score,
-        winners=winners,
+        winners=_compute_winners(phigi_score, legacy_score),
         notes=list(plan.notes),
     )
 

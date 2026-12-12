@@ -102,20 +102,7 @@ def fill_agg_df(
     return out_df
 
 
-def process_precip_data(
-    data: WeppcliffData,
-    pcp_in: int,
-    dly_ts: int,
-    mly_ts: int,
-    yly_ts: int,
-    mly_mn: int,
-    config: WeppcliffConfig,
-) -> WeppcliffData:
-    """Process precipitation into daily/monthly/annual aggregates (R port)."""
-    config.verbose("Processing precipitation data...")
-    skipna = config.na_rm()
-
-    pcp_df = data[pcp_in].copy()
+def _build_daily_precip(pcp_df: pd.DataFrame, *, skipna: bool) -> pd.DataFrame:
     dt = pd.to_datetime(pcp_df["DT_1"])
     dates = dt.dt.strftime("%Y%m%d")
 
@@ -133,57 +120,52 @@ def process_precip_data(
         "EMIN": sid_stats["EMIN"].reindex(daily_stats.index).values,
         "PRECIP": daily_stats["PRECIP"].values,
     })
-    d_precip = _finalize_numeric_ts(d_precip, "YYYYMMDD")
+    return _finalize_numeric_ts(d_precip, "YYYYMMDD")
 
-    if not config.cv_off:
-        left = data[dly_ts].copy()
-        left["YYYYMMDD"] = left["YYYYMMDD"].astype(str)
-        d_precip["YYYYMMDD"] = d_precip["YYYYMMDD"].astype(str)
-        d_precip = pd.merge(left, d_precip, on="YYYYMMDD", how="left")
-    data[dly_ts] = d_precip
 
-    ymd_dt = pd.to_datetime(d_precip["YYYYMMDD"], format="%Y%m%d")
-    yyyymm = ymd_dt.dt.strftime("%Y%m")
-    yyyy = ymd_dt.dt.strftime("%Y")
+def _merge_with_slot(
+    data: WeppcliffData,
+    slot: int,
+    df: pd.DataFrame,
+    key: str,
+    *,
+    numeric_key: bool = False,
+) -> pd.DataFrame:
+    left = data[slot].copy()
+    if numeric_key:
+        left[key] = pd.to_numeric(left[key], errors="coerce")
+        df[key] = pd.to_numeric(df[key], errors="coerce")
+    else:
+        left[key] = left[key].astype(str)
+        df[key] = df[key].astype(str)
+    return pd.merge(left, df, on=key, how="left")
 
-    m_agg = d_precip.groupby(yyyymm).agg(
+
+def _aggregate_precip_period(
+    d_precip: pd.DataFrame,
+    group_key: pd.Series,
+    key_name: str,
+) -> pd.DataFrame:
+    agg = d_precip.groupby(group_key).agg(
         PRECIP=("PRECIP", "sum"),
         BPS=("BPS", "sum"),
         ELEN=("ELEN", "sum"),
     )
-    m_ts = pd.DataFrame({
-        "YYYYMM": m_agg.index.astype(str),
-        "PRECIP": m_agg["PRECIP"].values,
-        "BPS": m_agg["BPS"].values,
-        "ELEN": m_agg["ELEN"].values,
+    ts = pd.DataFrame({
+        key_name: agg.index.astype(str),
+        "PRECIP": agg["PRECIP"].values,
+        "BPS": agg["BPS"].values,
+        "ELEN": agg["ELEN"].values,
     })
-    m_ts = _finalize_numeric_ts(m_ts, "YYYYMM")
-    if not config.cv_off:
-        left = data[mly_ts].copy()
-        left["YYYYMM"] = left["YYYYMM"].astype(str)
-        m_ts["YYYYMM"] = m_ts["YYYYMM"].astype(str)
-        m_ts = pd.merge(left, m_ts, on="YYYYMM", how="left")
-    data[mly_ts] = m_ts
+    return _finalize_numeric_ts(ts, key_name)
 
-    an_agg = d_precip.groupby(yyyy).agg(
-        PRECIP=("PRECIP", "sum"),
-        BPS=("BPS", "sum"),
-        ELEN=("ELEN", "sum"),
-    )
-    an_ts = pd.DataFrame({
-        "YYYY": an_agg.index.astype(str),
-        "PRECIP": an_agg["PRECIP"].values,
-        "BPS": an_agg["BPS"].values,
-        "ELEN": an_agg["ELEN"].values,
-    })
-    an_ts = _finalize_numeric_ts(an_ts, "YYYY")
-    if not config.cv_off:
-        left = data[yly_ts].copy()
-        left["YYYY"] = left["YYYY"].astype(str)
-        an_ts["YYYY"] = an_ts["YYYY"].astype(str)
-        an_ts = pd.merge(left, an_ts, on="YYYY", how="left")
-    data[yly_ts] = an_ts
 
+def _aggregate_monthly_mean_precip(
+    m_ts: pd.DataFrame,
+    config: WeppcliffConfig,
+    *,
+    skipna: bool,
+) -> pd.DataFrame:
     month_key = pd.to_datetime(m_ts["YYYYMM"] + "01", format="%Y%m%d").dt.month
     m_mean_agg = m_ts.groupby(month_key).agg(
         PRECIP=("PRECIP", lambda s: s.mean(skipna=skipna)),
@@ -199,12 +181,41 @@ def process_precip_data(
     m_mn = convert_df_type(m_mn, slice(1, None), "n")
     m_mn = replace_sentinels_columns(m_mn, slice(2, None), vals=-99999, replace=np.nan)
     m_mn = fill_agg_df(m_mn, "MM", list(range(1, 13)), np.nan, config)
-    m_mn = convert_df_type(m_mn, slice(1, None), "n")
+    return convert_df_type(m_mn, slice(1, None), "n")
+
+
+def process_precip_data(
+    data: WeppcliffData,
+    pcp_in: int,
+    dly_ts: int,
+    mly_ts: int,
+    yly_ts: int,
+    mly_mn: int,
+    config: WeppcliffConfig,
+) -> WeppcliffData:
+    """Process precipitation into daily/monthly/annual aggregates (R port)."""
+    config.verbose("Processing precipitation data...")
+    skipna = config.na_rm()
+
+    d_precip = _build_daily_precip(data[pcp_in].copy(), skipna=skipna)
     if not config.cv_off:
-        left = data[mly_mn].copy()
-        left["MM"] = pd.to_numeric(left["MM"], errors="coerce")
-        m_mn["MM"] = pd.to_numeric(m_mn["MM"], errors="coerce")
-        m_mn = pd.merge(left, m_mn, on="MM", how="left")
+        d_precip = _merge_with_slot(data, dly_ts, d_precip, "YYYYMMDD")
+    data[dly_ts] = d_precip
+
+    ymd_dt = pd.to_datetime(d_precip["YYYYMMDD"], format="%Y%m%d")
+    m_ts = _aggregate_precip_period(d_precip, ymd_dt.dt.strftime("%Y%m"), "YYYYMM")
+    if not config.cv_off:
+        m_ts = _merge_with_slot(data, mly_ts, m_ts, "YYYYMM")
+    data[mly_ts] = m_ts
+
+    an_ts = _aggregate_precip_period(d_precip, ymd_dt.dt.strftime("%Y"), "YYYY")
+    if not config.cv_off:
+        an_ts = _merge_with_slot(data, yly_ts, an_ts, "YYYY")
+    data[yly_ts] = an_ts
+
+    m_mn = _aggregate_monthly_mean_precip(m_ts, config, skipna=skipna)
+    if not config.cv_off:
+        m_mn = _merge_with_slot(data, mly_mn, m_mn, "MM", numeric_key=True)
     data[mly_mn] = m_mn
 
     return data

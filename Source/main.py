@@ -81,64 +81,76 @@ def load_packages() -> None:
     print("Loading Python package dependencies... Completed in 0.00 seconds.")
 
 
+def _ensure_license_accepted(config: WeppcliffConfig) -> bool:
+    """Enforce license acceptance before running the workflow."""
+    accepted = str(config.la or "").upper() == "Y"
+    if accepted:
+        return True
+    if config.quiet or config.no_banner:
+        raise SystemExit(
+            "License agreement required. Pass '-la y' or set WEPPCLIFF_ACCEPT_LICENSE=1."
+        )
+    print_weppcliff_logo()
+    prompt_license_agreement()
+    return False
+
+
+def _resolve_input_files(config: WeppcliffConfig) -> list[str]:
+    """Resolve single-file (-f) or input-directory station files."""
+    if not config.f:
+        return load_input_directory(config)
+    fpath = config.f
+    if not os.path.isabs(fpath):
+        fpath = os.path.join(config.in_dir or config.d or "Input", fpath)
+    return [fpath]
+
+
+def _dispatch_execution(files: list[str], config: WeppcliffConfig) -> None:
+    """Run stations sequentially or across worker processes."""
+    s = len(files)
+    mp_val = str(config.mp or "").strip()
+    use_parallel = s > 1 and (config.is_true("mp") or mp_val.isdigit())
+    if use_parallel:
+        parallel_execution(files, s, config)
+    else:
+        series_execution(files, s, config)
+
+
+def _setup_workspace(config: WeppcliffConfig, accepted: bool) -> None:
+    """Apply defaults, print optional banner, configure workspace & handle first-run."""
+    if accepted and not config.no_banner and not config.quiet:
+        print_weppcliff_logo()
+        print_license_agreement()
+    assign_empty_args(config)
+    if not config.quiet:
+        assign_args_to_vars(config, config.args)
+    create_base_directory(config)
+    set_wds(config)
+    if config.tz:
+        os.environ.setdefault("TZ", str(config.tz))
+    if config.is_true("fr"):
+        install_dependencies()
+        load_packages()
+        print("Installation successful. WEPPCLIFF is now ready to run.")
+        stop_quietly()
+
+
 def main(config: WeppcliffConfig | None = None) -> None:
     """Port of WEPPCLIFF.R main() lines 2689-2734."""
     if config is None:
         config = parse_args()
     early_license_agreement(config, config.args)
     set_config(config)
-
-    accepted = str(config.la or "").upper() == "Y"
-    if not accepted:
-        if config.quiet or config.no_banner:
-            raise SystemExit(
-                "License agreement required. Pass '-la y' or set WEPPCLIFF_ACCEPT_LICENSE=1."
-            )
-        print_weppcliff_logo()
-        prompt_license_agreement()
+    accepted = _ensure_license_accepted(config)
 
     with _managed_streams(config):
-        if accepted and not config.no_banner and not config.quiet:
-            print_weppcliff_logo()
-            print_license_agreement()
-
-        assign_empty_args(config)
-        if not config.quiet:
-            assign_args_to_vars(config, config.args)
-        create_base_directory(config)
-        set_wds(config)
-
-        if config.tz:
-            os.environ.setdefault("TZ", str(config.tz))
-
-        if config.is_true("fr"):
-            install_dependencies()
-            load_packages()
-            print("Installation successful. WEPPCLIFF is now ready to run.")
-            stop_quietly()
-
+        _setup_workspace(config, accepted)
         t0 = time.perf_counter()
         check_args(config)
         if not config.is_true("fr"):
             load_packages()
-
-        if config.f:
-            s = 1
-            fpath = config.f
-            if not os.path.isabs(fpath):
-                fpath = os.path.join(config.in_dir or config.d or "Input", fpath)
-            files = [fpath]
-        else:
-            files = load_input_directory(config)
-            s = len(files)
-
-        mp_val = str(config.mp or "").strip()
-        use_parallel = s > 1 and (config.is_true("mp") or mp_val.isdigit())
-        if not use_parallel:
-            series_execution(files, s, config)
-        else:
-            parallel_execution(files, s, config)
-
+        files = _resolve_input_files(config)
+        _dispatch_execution(files, config)
         elapsed = time.perf_counter() - t0
         print(f"Program executed successfully in {elapsed:.2f} seconds... now exiting WEPPCLIFF script.")
         print()

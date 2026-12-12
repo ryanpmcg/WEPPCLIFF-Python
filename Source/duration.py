@@ -11,6 +11,78 @@ from .data_model import WeppcliffData
 from .missing_precip import snapshot_observed_precip_days
 
 
+def _add_precip_interval_zeros(
+    df: pd.DataFrame,
+    dt_col: str,
+    precip_interval: float,
+) -> pd.DataFrame:
+    dt_parsed = pd.to_datetime(df[dt_col])
+    new_dates = dt_parsed - pd.to_timedelta(precip_interval, unit="m")
+    existing = set(dt_parsed)
+    add_dates = [d for d in new_dates if d not in existing]
+    if not add_dates:
+        return df
+    new_rows = pd.DataFrame({
+        "DT_1": [d.strftime("%Y-%m-%d %H:%M:%S") for d in add_dates],
+        "PRECIP": [0.0] * len(add_dates),
+    })
+    return pd.concat([df, new_rows], ignore_index=True)
+
+
+def _compute_slot_durations(
+    df: pd.DataFrame,
+    dt_col: str,
+    dtf: str,
+    *,
+    is_precip: bool,
+    config: WeppcliffConfig,
+) -> pd.DataFrame:
+    if df[dt_col].dropna().empty:
+        raise ValueError(
+            "Datetime data may not be handled correctly. "
+            "Please check the input file(s) and arguments."
+        )
+
+    dt_series = (
+        df[dt_col]
+        .astype(str)
+        .str.replace("T", " ", regex=False)
+        .str.replace("Z", "", regex=False)
+        .str.strip()
+    )
+    parsed = pd.to_datetime(dt_series, format=dtf, errors="coerce")
+    if parsed.isna().all():
+        parsed = pd.to_datetime(dt_series, errors="coerce")
+    df[dt_col] = parsed.dt.strftime("%Y-%m-%d %H:%M:%S")
+    df = df.dropna(subset=[dt_col]).reset_index(drop=True)
+
+    if is_precip and str(config.pi).upper() != "F":
+        df = _add_precip_interval_zeros(df, dt_col, float(config.pi))
+
+    df = df.sort_values(dt_col).reset_index(drop=True)
+    dt_parsed = pd.to_datetime(df[dt_col])
+    dif = dt_parsed.diff().dt.total_seconds() / 60.0
+    if len(dif) == 0:
+        df["DUR"] = pd.Series(dtype=float)
+    elif len(dif) == 1:
+        df["DUR"] = 0.0
+    else:
+        dif = dif.copy()
+        dif.iloc[0] = dif.iloc[1]
+        df["DUR"] = dif.fillna(0).values
+    return df
+
+
+def _filter_precip_breakpoints(pcp: pd.DataFrame) -> pd.DataFrame:
+    precip = pd.to_numeric(pcp["PRECIP"], errors="coerce")
+    p_rows = pcp.index[precip.notna() & (precip != 0)]
+    z_rows = pcp.index[precip == 0]
+    s_rows = p_rows - 1
+    b_rows = z_rows.intersection(s_rows)
+    keep = p_rows.union(b_rows)
+    return pcp.loc[keep].sort_values("DT_1").reset_index(drop=True)
+
+
 def create_duration_data(
     data: WeppcliffData,
     x: Sequence[int],
@@ -28,63 +100,15 @@ def create_duration_data(
     dtf_list = [config.dtf1, config.dtf2, config.dtf3]
 
     for j in x:
-        df = data.slot_df(j).copy()
-        dt_col = dt_list[j - 1]
-        dtf = dtf_list[j - 1]
-
-        if df[dt_col].dropna().empty:
-            raise ValueError(
-                "Datetime data may not be handled correctly. "
-                "Please check the input file(s) and arguments."
-            )
-
-        dt_series = (
-            df[dt_col]
-            .astype(str)
-            .str.replace("T", " ", regex=False)
-            .str.replace("Z", "", regex=False)
-            .str.strip()
+        data[j] = _compute_slot_durations(
+            data.slot_df(j).copy(),
+            dt_list[j - 1],
+            dtf_list[j - 1],
+            is_precip=(j == 1),
+            config=config,
         )
-        parsed = pd.to_datetime(dt_series, format=dtf, errors="coerce")
-        if parsed.isna().all():
-            parsed = pd.to_datetime(dt_series, errors="coerce")
-        df[dt_col] = parsed.dt.strftime("%Y-%m-%d %H:%M:%S")
-        df = df.dropna(subset=[dt_col]).reset_index(drop=True)
 
-        if j == 1 and str(config.pi).upper() != "F":
-            precip_interval = float(config.pi)
-            dt_parsed = pd.to_datetime(df[dt_col])
-            new_dates = dt_parsed - pd.to_timedelta(precip_interval, unit="m")
-            existing = set(dt_parsed)
-            add_dates = [d for d in new_dates if d not in existing]
-            if add_dates:
-                new_rows = pd.DataFrame({
-                    "DT_1": [d.strftime("%Y-%m-%d %H:%M:%S") for d in add_dates],
-                    "PRECIP": [0.0] * len(add_dates),
-                })
-                df = pd.concat([df, new_rows], ignore_index=True)
-
-        df = df.sort_values(dt_col).reset_index(drop=True)
-        dt_parsed = pd.to_datetime(df[dt_col])
-        dif = dt_parsed.diff().dt.total_seconds() / 60.0
-        if len(dif) == 0:
-            df["DUR"] = pd.Series(dtype=float)
-        elif len(dif) == 1:
-            df["DUR"] = 0.0
-        else:
-            dif = dif.copy()
-            dif.iloc[0] = dif.iloc[1]
-            df["DUR"] = dif.fillna(0).values
-        data[j] = df
-
-    pcp = data.slot_df(1)
-    precip = pd.to_numeric(pcp["PRECIP"], errors="coerce")
-    p_rows = pcp.index[precip.notna() & (precip != 0)]
-    z_rows = pcp.index[precip == 0]
-    s_rows = p_rows - 1
-    b_rows = z_rows.intersection(s_rows)
-    keep = p_rows.union(b_rows)
-    data[1] = pcp.loc[keep].sort_values("DT_1").reset_index(drop=True)
+    data[1] = _filter_precip_breakpoints(data.slot_df(1))
     data[1] = modify_midnight_breakpoints(data.slot_df(1), config.dtf1, config)
     return data
 

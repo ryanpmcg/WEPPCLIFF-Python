@@ -85,6 +85,63 @@ def _from_scenario_result(result: ScenarioResult, scenario: str) -> AppliedMask:
     )
 
 
+def _split_complete_partial_cols(
+    df: pd.DataFrame,
+    value_cols: list[str],
+    complete_cols: tuple[str, ...] | None,
+) -> tuple[list[str], list[str]]:
+    complete_set = set(complete_cols or ())
+    if not complete_set:
+        # Heuristic: columns that are ≥95% observed are "complete"
+        for c in value_cols:
+            if c in df.columns and df[c].notna().mean() >= 0.95:
+                complete_set.add(c)
+    complete = [c for c in value_cols if c in complete_set and c in df.columns]
+    partial = [c for c in value_cols if c not in complete and c in df.columns]
+    return complete, partial
+
+
+def _ampute_complete_block(
+    df: pd.DataFrame,
+    out: pd.DataFrame,
+    mask: pd.DataFrame,
+    complete: list[str],
+    prop: float,
+    seed: int,
+) -> None:
+    matrix = np.array(df[complete].to_numpy(dtype=np.float64), copy=True)
+    for j in range(matrix.shape[1]):
+        miss = np.isnan(matrix[:, j])
+        if miss.any():
+            med = np.nanmedian(matrix[:, j])
+            matrix[miss, j] = med if np.isfinite(med) else 0.0
+    result = ampute(matrix, prop=prop, seed=seed)
+    if result.amp is not None:
+        out[complete] = result.amp
+        mask[complete] = np.isnan(result.amp)
+
+
+def _drop_observed_cells(
+    df: pd.DataFrame,
+    out: pd.DataFrame,
+    mask: pd.DataFrame,
+    cols: list[str],
+    prop: float,
+    rng: np.random.Generator,
+) -> None:
+    for col in cols:
+        if col not in df.columns:
+            continue
+        observed = df[col].notna().to_numpy()
+        idx = np.flatnonzero(observed)
+        if len(idx) == 0:
+            continue
+        n_drop = max(1, int(round(prop * len(idx))))
+        drop = rng.choice(idx, size=min(n_drop, len(idx)), replace=False)
+        out.loc[drop, col] = np.nan
+        mask.loc[drop, col] = True
+
+
 def apply_mcar_mixed_panel(
     df: pd.DataFrame,
     value_cols: list[str],
@@ -100,37 +157,13 @@ def apply_mcar_mixed_panel(
     """
     out = df.copy()
     mask = _mask_frame(df, value_cols)
-    complete_set = set(complete_cols or ())
-    if not complete_set:
-        # Heuristic: columns that are ≥95% observed are "complete"
-        for c in value_cols:
-            if c in df.columns and df[c].notna().mean() >= 0.95:
-                complete_set.add(c)
-    complete = [c for c in value_cols if c in complete_set and c in df.columns]
-    partial = [c for c in value_cols if c not in complete and c in df.columns]
+    complete, partial = _split_complete_partial_cols(df, value_cols, complete_cols)
 
     if complete:
-        matrix = np.array(df[complete].to_numpy(dtype=np.float64), copy=True)
-        for j in range(matrix.shape[1]):
-            miss = np.isnan(matrix[:, j])
-            if miss.any():
-                med = np.nanmedian(matrix[:, j])
-                matrix[miss, j] = med if np.isfinite(med) else 0.0
-        result = ampute(matrix, prop=prop, seed=seed)
-        if result.amp is not None:
-            out[complete] = result.amp
-            mask[complete] = np.isnan(result.amp)
+        _ampute_complete_block(df, out, mask, complete, prop, seed)
 
     rng = np.random.default_rng(seed + 17)
-    for col in partial:
-        observed = df[col].notna().to_numpy()
-        idx = np.flatnonzero(observed)
-        if len(idx) == 0:
-            continue
-        n_drop = max(1, int(round(prop * len(idx))))
-        drop = rng.choice(idx, size=min(n_drop, len(idx)), replace=False)
-        out.loc[drop, col] = np.nan
-        mask.loc[drop, col] = True
+    _drop_observed_cells(df, out, mask, partial, prop, rng)
 
     return AppliedMask(
         amputed=out,
@@ -190,6 +223,39 @@ def apply_powered_short_gaps(
     )
 
 
+def _select_season_days(
+    years: pd.Series,
+    months: pd.Series,
+    season: str,
+    year: int | None,
+) -> tuple[np.ndarray, int]:
+    in_season = months.isin(SEASON_MONTHS[season]).to_numpy()
+    if year is not None:
+        return in_season & (years.to_numpy() == int(year)), int(year)
+
+    # Prefer second calendar year if available so donors exist on both sides
+    uniq = sorted(years.unique().tolist())
+    pick_year = uniq[1] if len(uniq) >= 2 else uniq[0]
+    if season != "DJF":
+        return in_season & (years.to_numpy() == pick_year), int(pick_year)
+
+    # For DJF, winter spans year boundary — use Dec of previous year + Jan/Feb of pick_year
+    y_arr = years.to_numpy()
+    m_arr = months.to_numpy()
+    sel = np.zeros(len(y_arr), dtype=bool)
+    for i in range(len(y_arr)):
+        if not in_season[i]:
+            continue
+        y, m = int(y_arr[i]), int(m_arr[i])
+        if (m in (1, 2) and y == pick_year) or (m == 12 and y == pick_year - 1):
+            sel[i] = True
+        elif m == 12 and pick_year == uniq[0] and y == pick_year:
+            sel[i] = True
+    if not sel.any():
+        sel = in_season & (y_arr == pick_year)
+    return sel, int(pick_year)
+
+
 def apply_long_gap_season(
     df: pd.DataFrame,
     value_cols: list[str],
@@ -211,46 +277,17 @@ def apply_long_gap_season(
     ymd = out["YYYYMMDD"].astype(str)
     years = ymd.str.slice(0, 4).astype(int)
     months = ymd.str.slice(4, 6).astype(int)
-    in_season = months.isin(SEASON_MONTHS[season]).to_numpy()
-
-    if year is not None:
-        sel = in_season & (years.to_numpy() == int(year))
-    else:
-        # Prefer second calendar year if available so donors exist on both sides
-        uniq = sorted(years.unique().tolist())
-        pick_year = uniq[1] if len(uniq) >= 2 else uniq[0]
-        # For DJF, winter spans year boundary — use year of January as tag
-        if season == "DJF":
-            # Select Dec of previous year + Jan/Feb of pick_year when possible
-            y_arr = years.to_numpy()
-            m_arr = months.to_numpy()
-            sel = np.zeros(len(df), dtype=bool)
-            for i in range(len(df)):
-                if not in_season[i]:
-                    continue
-                y, m = int(y_arr[i]), int(m_arr[i])
-                if m in (1, 2) and y == pick_year:
-                    sel[i] = True
-                elif m == 12 and y == pick_year - 1:
-                    sel[i] = True
-                elif m == 12 and pick_year == uniq[0] and y == pick_year:
-                    sel[i] = True
-            if not sel.any():
-                sel = in_season & (y_arr == pick_year)
-        else:
-            sel = in_season & (years.to_numpy() == pick_year)
-        year = int(pick_year)
+    sel, resolved_year = _select_season_days(years, months, season, year)
 
     out.loc[sel, value_cols] = np.nan
     mask.loc[sel, value_cols] = True
-    scen = f"long_gap_{season}"
     return AppliedMask(
         amputed=out,
         missing_mask=mask,
         hole_day=_hole_day_from_mask(mask),
-        scenario=scen,
+        scenario=f"long_gap_{season}",
         expected_kind=MissingnessKind.LONG_GAP_ALL,
-        notes=(f"season={season}", f"year={year}", f"n_days={int(sel.sum())}"),
+        notes=(f"season={season}", f"year={resolved_year}", f"n_days={int(sel.sum())}"),
     )
 
 
@@ -325,6 +362,22 @@ def apply_breakpoint_mcar(
     )
 
 
+def _apply_weather_scenario_fallback(
+    df: pd.DataFrame,
+    name: str,
+    value_cols: list[str],
+    seed: int,
+) -> AppliedMask:
+    try:
+        ws = WeatherScenario(name)
+    except ValueError as exc:
+        raise ValueError(f"unknown matrix scenario: {name}") from exc
+    from Source.weppcliff_impute.validation import apply_weather_scenario
+
+    result = apply_weather_scenario(df, ws, value_cols, seed=seed)
+    return _from_scenario_result(result, name)
+
+
 def apply_matrix_scenario(
     df: pd.DataFrame,
     scenario: str | MatrixScenario,
@@ -341,38 +394,24 @@ def apply_matrix_scenario(
             df, value_cols, prop=0.12, seed=seed, complete_cols=complete_cols
         )
     if name == MatrixScenario.SHORT_GAPS.value:
-        result = apply_short_gaps(df, value_cols, seed=seed)
-        return _from_scenario_result(result, name)
+        return _from_scenario_result(apply_short_gaps(df, value_cols, seed=seed), name)
     if name == MatrixScenario.SHORT_GAPS_POWERED.value:
         return apply_powered_short_gaps(df, value_cols, seed=seed)
     if name == MatrixScenario.LONG_GAP_ALL.value:
-        result = apply_long_gap_all(df, value_cols)
-        return _from_scenario_result(result, name)
+        return _from_scenario_result(apply_long_gap_all(df, value_cols), name)
     if name.startswith("long_gap_") and name.split("_")[-1] in SEASON_MONTHS:
-        season = name.split("_")[-1]
-        return apply_long_gap_season(df, value_cols, season=season)
+        return apply_long_gap_season(df, value_cols, season=name.split("_")[-1])
     if name == MatrixScenario.VARIABLE_ABSENT_SO_RAD.value:
-        result = apply_variable_absent(df, value_cols, column="SO_RAD")
-        return _from_scenario_result(result, name)
+        return _from_scenario_result(apply_variable_absent(df, value_cols, column="SO_RAD"), name)
     if name == MatrixScenario.VARIABLE_ABSENT_MIN_TEMP.value:
-        result = apply_variable_absent(df, value_cols, column="MIN_TEMP")
-        return _from_scenario_result(result, name)
+        return _from_scenario_result(apply_variable_absent(df, value_cols, column="MIN_TEMP"), name)
     if name == MatrixScenario.MNAR_COLD.value:
         return apply_mnar_cold_sensor(df, value_cols, seed=seed)
     if name == MatrixScenario.PERSISTENT_SEASONAL.value:
         from Source.weppcliff_impute.validation import apply_persistent_seasonal
 
-        result = apply_persistent_seasonal(df, value_cols)
-        return _from_scenario_result(result, name)
+        return _from_scenario_result(apply_persistent_seasonal(df, value_cols), name)
     if name == MatrixScenario.BREAKPOINT_MCAR.value:
         return apply_breakpoint_mcar(df, value_cols, seed=seed)
 
-    # Fallback: map WeatherScenario enum values
-    try:
-        ws = WeatherScenario(name)
-    except ValueError as exc:
-        raise ValueError(f"unknown matrix scenario: {name}") from exc
-    from Source.weppcliff_impute.validation import apply_weather_scenario
-
-    result = apply_weather_scenario(df, ws, value_cols, seed=seed)
-    return _from_scenario_result(result, name)
+    return _apply_weather_scenario_fallback(df, name, value_cols, seed)

@@ -258,6 +258,100 @@ def _is_midnight_wrap(prev_t: float, t: float) -> bool:
     return prev_t >= 24.0 - MIDNIGHT_WRAP_TOLERANCE and t < prev_t
 
 
+def _validate_bp_start_and_signs(
+    breakpoints: Sequence[Breakpoint],
+    *,
+    date_key: str,
+    stage: str,
+    check_negative_start: bool,
+) -> List[Violation]:
+    violations: List[Violation] = []
+    if breakpoints[0].depth_mm != 0.0:
+        violations.append(
+            Violation(
+                date_key,
+                stage,
+                2,
+                f"first depth must be 0.00, got {breakpoints[0].depth_mm:.2f}",
+                "error",
+            )
+        )
+
+    if check_negative_start and breakpoints[0].time_h < 0:
+        # R can emit slightly negative starts; keep as warning for parity runs.
+        violations.append(
+            Violation(
+                date_key,
+                stage,
+                6,
+                f"first breakpoint time {breakpoints[0].time_h:.3f} < 0",
+                "warn",
+            )
+        )
+
+    for j, bp in enumerate(breakpoints):
+        if bp.time_h < 0:
+            violations.append(
+                Violation(
+                    date_key,
+                    stage,
+                    6,
+                    f"time {bp.time_h:.3f} < 0 (bp {j + 1})",
+                    "warn",
+                )
+            )
+    return violations
+
+
+def _validate_bp_transitions(
+    breakpoints: Sequence[Breakpoint],
+    *,
+    date_key: str,
+    stage: str,
+    allow_midnight_wrap: bool,
+) -> List[Violation]:
+    violations: List[Violation] = []
+    for j in range(1, len(breakpoints)):
+        prev = breakpoints[j - 1]
+        cur = breakpoints[j]
+        if cur.time_h + 1e-9 < prev.time_h and not (
+            allow_midnight_wrap and _is_midnight_wrap(prev.time_h, cur.time_h)
+        ):
+            violations.append(
+                Violation(
+                    date_key, stage, 3,
+                    f"time decreased {prev.time_h:.3f} -> {cur.time_h:.3f} (bp {j + 1})",
+                    "error",
+                )
+            )
+        if cur.depth_mm < prev.depth_mm:
+            violations.append(
+                Violation(
+                    date_key, stage, 4,
+                    f"depth decreased {prev.depth_mm:.2f} -> {cur.depth_mm:.2f} (bp {j + 1})",
+                    "error",
+                )
+            )
+        if cur.time_h > 24.0:
+            violations.append(
+                Violation(
+                    date_key, stage, 5,
+                    f"time {cur.time_h:.3f} exceeds 24.00 (bp {j + 1})",
+                    "error",
+                )
+            )
+
+    if breakpoints[-1].time_h > 24.0:
+        violations.append(
+            Violation(
+                date_key, stage, 5,
+                f"last time {breakpoints[-1].time_h:.3f} exceeds 24.00",
+                "error",
+            )
+        )
+    return violations
+
+
 def validate_breakpoint_sequence(
     breakpoints: Sequence[Breakpoint],
     *,
@@ -287,88 +381,22 @@ def validate_breakpoint_sequence(
     if declared == 0 or n == 0:
         return violations
 
-    if breakpoints[0].depth_mm != 0.0:
-        violations.append(
-            Violation(
-                date_key,
-                stage,
-                2,
-                f"first depth must be 0.00, got {breakpoints[0].depth_mm:.2f}",
-                "error",
-            )
+    violations.extend(
+        _validate_bp_start_and_signs(
+            breakpoints,
+            date_key=date_key,
+            stage=stage,
+            check_negative_start=check_negative_start,
         )
-
-    if check_negative_start and breakpoints[0].time_h < 0:
-        # R can emit slightly negative starts; keep as warning for parity runs.
-        violations.append(
-            Violation(
-                date_key,
-                stage,
-                6,
-                f"first breakpoint time {breakpoints[0].time_h:.3f} < 0",
-                "warn",
-            )
+    )
+    violations.extend(
+        _validate_bp_transitions(
+            breakpoints,
+            date_key=date_key,
+            stage=stage,
+            allow_midnight_wrap=allow_midnight_wrap,
         )
-
-    for j in range(n):
-        if breakpoints[j].time_h < 0:
-            violations.append(
-                Violation(
-                    date_key,
-                    stage,
-                    6,
-                    f"time {breakpoints[j].time_h:.3f} < 0 (bp {j + 1})",
-                    "warn",
-                )
-            )
-
-    for j in range(1, n):
-        prev = breakpoints[j - 1]
-        cur = breakpoints[j]
-        if cur.time_h + 1e-9 < prev.time_h and not (
-            allow_midnight_wrap and _is_midnight_wrap(prev.time_h, cur.time_h)
-        ):
-            violations.append(
-                Violation(
-                    date_key,
-                    stage,
-                    3,
-                    f"time decreased {prev.time_h:.3f} -> {cur.time_h:.3f} (bp {j + 1})",
-                    "error",
-                )
-            )
-        if cur.depth_mm < prev.depth_mm:
-            violations.append(
-                Violation(
-                    date_key,
-                    stage,
-                    4,
-                    f"depth decreased {prev.depth_mm:.2f} -> {cur.depth_mm:.2f} (bp {j + 1})",
-                    "error",
-                )
-            )
-        if cur.time_h > 24.0:
-            violations.append(
-                Violation(
-                    date_key,
-                    stage,
-                    5,
-                    f"time {cur.time_h:.3f} exceeds 24.00 (bp {j + 1})",
-                    "error",
-                )
-            )
-
-    if breakpoints[-1].time_h > 24.0:
-        violations.append(
-            Violation(
-                date_key,
-                stage,
-                5,
-                f"last time {breakpoints[-1].time_h:.3f} exceeds 24.00",
-                "error",
-            )
-        )
-
+    )
     return violations
 
 

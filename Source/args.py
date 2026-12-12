@@ -222,20 +222,8 @@ def _cli_usage_error(message: str) -> None:
     raise SystemExit(2)
 
 
-def parse_args(argv: Optional[list[str]] = None) -> WeppcliffConfig:
-    """
-    Parse CLI tokens from *argv* (defaults to ``sys.argv[1:]``).
-
-    Supports standard options (``--help``/``-h``, ``--version``/``-V``,
-    ``--quiet``/``-q``, ``--no-banner``, ``--config <file.toml>``,
-    ``--seed <int>``, ``--log-file <path>``) alongside legacy WEPPCLIFF
-    ``-flag [value]`` pairs. Pure boolean flags (``BOOLEAN_FLAGS``) are
-    presence-based: presence is true, absence is false.
-    """
-    if argv is None:
-        argv = sys.argv[1:]
-
-    # Immediate exit for --help / --version before loading config or files.
+def _exit_on_help_or_version(argv: list[str]) -> None:
+    """Handle immediate-exit --help/-h and --version/-V flags."""
     for token in argv:
         if token in ("-h", "--help"):
             print(format_help())
@@ -244,9 +232,9 @@ def parse_args(argv: Optional[list[str]] = None) -> WeppcliffConfig:
             print(format_version())
             raise SystemExit(0)
 
-    config = WeppcliffConfig()
 
-    # First pass: locate --config so TOML defaults load before CLI overrides.
+def _extract_config_path(argv: list[str]) -> Optional[str]:
+    """Locate an optional --config <path> or --config=<path> token."""
     config_path: Optional[str] = None
     i = 0
     while i < len(argv):
@@ -262,73 +250,86 @@ def parse_args(argv: Optional[list[str]] = None) -> WeppcliffConfig:
             if not config_path:
                 _cli_usage_error("--config= requires a non-empty file path.")
         i += 1
+    return config_path
 
+
+def _parse_long_option(argv: list[str], idx: int, config: WeppcliffConfig) -> Optional[int]:
+    """Consume a modern long option (--quiet, --no-banner, --config, --seed, --log-file)."""
+    token = argv[idx]
+    if token in ("--quiet", "-q"):
+        config.quiet = True
+        return idx + 1
+    if token == "--no-banner":
+        config.no_banner = True
+        return idx + 1
+    if token == "--config":
+        return idx + 2
+    if token.startswith("--config="):
+        return idx + 1
+    if token == "--seed" or token.startswith("--seed="):
+        val = token.split("=", 1)[1] if "=" in token else (argv[idx + 1] if idx + 1 < len(argv) else "")
+        if not val:
+            _cli_usage_error("--seed requires an integer value.")
+        try:
+            config.seed = int(val)
+        except ValueError:
+            _cli_usage_error(f"Invalid integer for --seed: {val!r}")
+        return idx + (1 if "=" in token else 2)
+    if token == "--log-file" or token.startswith("--log-file="):
+        val = token.split("=", 1)[1] if "=" in token else (argv[idx + 1] if idx + 1 < len(argv) else "")
+        if not val:
+            _cli_usage_error("--log-file requires a file path.")
+        config.log_file = val
+        return idx + (1 if "=" in token else 2)
+    return None
+
+
+def _parse_cli_tokens(argv: list[str], config: WeppcliffConfig) -> dict[str, str]:
+    """Parse modern long flags onto config and return legacy -flag -> value pairs."""
+    raw: dict[str, str] = {}
+    i = 0
+    while i < len(argv):
+        next_i = _parse_long_option(argv, i, config)
+        if next_i is not None:
+            i = next_i
+            continue
+        token = argv[i]
+        if token.startswith("-") and len(token) > 1 and token[1:] in FLAG_NAMES:
+            flag = token[1:]
+            if flag in BOOLEAN_FLAGS:
+                raw[flag] = "t"
+                has_legacy_tf = (
+                    i + 1 < len(argv)
+                    and not argv[i + 1].startswith("-")
+                    and argv[i + 1].lower() in ("t", "f", "true", "false")
+                )
+                i += 2 if has_legacy_tf else 1
+                continue
+            if i + 1 < len(argv) and not argv[i + 1].startswith("-"):
+                raw[flag] = argv[i + 1]
+                i += 2
+                continue
+            raw[flag] = ""
+        i += 1
+    return raw
+
+
+def parse_args(argv: Optional[list[str]] = None) -> WeppcliffConfig:
+    """Parse CLI tokens (and optional --config TOML defaults) into a WeppcliffConfig."""
+    if argv is None:
+        argv = sys.argv[1:]
+    _exit_on_help_or_version(argv)
+
+    config = WeppcliffConfig()
+    config_path = _extract_config_path(argv)
     if config_path is not None:
         try:
-            table = load_toml_config(config_path)
-            _apply_toml_defaults(config, table)
+            _apply_toml_defaults(config, load_toml_config(config_path))
             config.config_file = str(Path(config_path).resolve())
         except Exception as exc:
             _cli_usage_error(str(exc))
 
-    raw: dict[str, str] = {}
-    i = 0
-    while i < len(argv):
-        token = argv[i]
-        if token in ("--quiet", "-q"):
-            config.quiet = True
-            i += 1
-            continue
-        if token == "--no-banner":
-            config.no_banner = True
-            i += 1
-            continue
-        if token == "--config":
-            i += 2
-            continue
-        if token.startswith("--config="):
-            i += 1
-            continue
-        if token == "--seed" or token.startswith("--seed="):
-            val_str = token.split("=", 1)[1] if "=" in token else (argv[i + 1] if i + 1 < len(argv) else "")
-            if not val_str:
-                _cli_usage_error("--seed requires an integer value.")
-            try:
-                config.seed = int(val_str)
-            except ValueError:
-                _cli_usage_error(f"Invalid integer for --seed: {val_str!r}")
-            i += 1 if "=" in token else 2
-            continue
-        if token == "--log-file" or token.startswith("--log-file="):
-            val_str = token.split("=", 1)[1] if "=" in token else (argv[i + 1] if i + 1 < len(argv) else "")
-            if not val_str:
-                _cli_usage_error("--log-file requires a file path.")
-            config.log_file = val_str
-            i += 1 if "=" in token else 2
-            continue
-        if token.startswith("-") and len(token) > 1:
-            flag = token[1:]
-            if flag in FLAG_NAMES:
-                if flag in BOOLEAN_FLAGS:
-                    # Presence => true; do not consume a following value.
-                    raw[flag] = "t"
-                    # Skip a legacy bare t/f token so it is not mistaken for another arg.
-                    if (
-                        i + 1 < len(argv)
-                        and not argv[i + 1].startswith("-")
-                        and argv[i + 1].lower() in ("t", "f", "true", "false")
-                    ):
-                        i += 2
-                        continue
-                    i += 1
-                    continue
-                if i + 1 < len(argv) and not argv[i + 1].startswith("-"):
-                    raw[flag] = argv[i + 1]
-                    i += 2
-                    continue
-                raw[flag] = ""
-        i += 1
-
+    raw = _parse_cli_tokens(argv, config)
     config.args = list(argv)
     for flag, value in raw.items():
         config.set_flag(flag, value)
@@ -439,158 +440,43 @@ def assign_args_to_vars(
     return config
 
 
-def assign_empty_args(config: WeppcliffConfig) -> WeppcliffConfig:
-    """
-    Fill unspecified arguments with defaults.
+_TRUTHY_STR_DEFAULTS: dict[str, str] = {
+    "u": "m", "fn": "station", "fr": "f", "mp": "t", "qc": "f", "id": "f",
+    "pd": "f", "ef": "npz", "cp": "f", "pi": "f", "ai": "f", "cv": "0.0",
+    "ctr": "all", "cow": "none", "ei": "f", "ee": "R2", "im": "DEFAULT",
+    "qi": "f", "iv": "f", "tz": "GMT", "rs": "f", "isc": "f", "alt": "f",
+    "pmd": "f", "sdt": "start", "edt": "end", "ipb": "f", "rtb": "m",
+    "os": "f", "qcop": "b", "dtf1": "%Y-%m-%d %H:%M:%S", "prof": "f",
+    "mepr": "f", "gcpr": "f", "lnpr": "f", "warn": "f", "verb": "f",
+    "delim": " ", "pm": "f", "ns": "f", "kg": "AUTO", "st": "f", "jm": "f",
+    "gf": "legacy", "tauqc": "auto", "ir": "f",
+}
 
-    Mirrors ``assign_empty_args`` in WEPPCLIFF.R (lines 183-243).
-    Uses ``Input``, ``Output``, ``Export``, ``Plots`` (not ALL CAPS).
-    """
+_EMPTY_NUM_DEFAULTS: dict[str, int | float] = {
+    "rp": 1000, "ed": 0, "sm": 1, "bf": 1, "wi": 1, "io": 100, "sid": 1,
+    "tth": 6.0, "dth": 1.27, "sod": 0.5, "pint": 0.02, "chkth": 0.9,
+    "spkth": 0.9, "strth": 2.0, "stkth": 4.0,
+}
+
+
+def assign_empty_args(config: WeppcliffConfig) -> WeppcliffConfig:
+    """Fill unspecified arguments with defaults (mirrors WEPPCLIFF.R assign_empty_args)."""
     if config.home_dir is None:
         config.home_dir = str(find_this_file().parent)
-
     home = Path(config.home_dir)
-
-    if not config.d:
-        config.d = str(home / "Input")
-    if not config.o:
-        config.o = str(home / "Output")
-    if not config.e:
-        config.e = str(home / "Export")
-    if not config.p:
-        config.p = str(home / "Plots")
-
-    if not config.u:
-        config.u = "m"
-    if not config.fn:
-        config.fn = "station"
-    if not config.fr:
-        config.fr = "f"
-    if config.la is None:
-        config.la = None
-    if not config.mp:
-        config.mp = "t"
-    if not config.qc:
-        config.qc = "f"
-    if config.rp in (None, ""):
-        config.rp = 1000
-    if not config.id:
-        config.id = "f"
-    if not config.pd:
-        config.pd = "f"
-    if config.ed in (None, ""):
-        config.ed = 0
-    if not config.ef:
-        config.ef = "npz"
-    if not config.cp:
-        config.cp = "f"
-    if not config.pi:
-        config.pi = "f"
-    if not config.ai:
-        config.ai = "f"
-    if not config.cv:
-        config.cv = "0.0"
-    if config.sm in (None, ""):
-        config.sm = 1
-    if config.bf in (None, ""):
-        config.bf = 1
-    if config.wi in (None, ""):
-        config.wi = 1
-    if not config.ctr:
-        config.ctr = "all"
-    if not config.cow:
-        config.cow = "none"
-    if not config.ei:
-        config.ei = "f"
-    if not config.ee:
-        config.ee = "R2"
-    if not config.im:
-        config.im = "DEFAULT"
-    if config.io in (None, ""):
-        config.io = 100
-    if not config.qi:
-        config.qi = "f"
-    if not config.iv:
-        config.iv = "f"
-    if not config.tz:
-        config.tz = "GMT"
-    if not config.rs:
-        config.rs = "f"
-    if config.fsp is None:
-        config.fsp = None
-    if not config.isc:
-        config.isc = "f"
-    if not config.alt:
-        config.alt = "f"
-    if not config.pmd:
-        config.pmd = "f"
-    if config.sid in (None, ""):
-        config.sid = 1
-    if not config.sdt:
-        config.sdt = "start"
-    if not config.edt:
-        config.edt = "end"
-    if not config.ipb:
-        config.ipb = "f"
-    if not config.rtb:
-        config.rtb = "m"
-    if config.tth in (None, ""):
-        config.tth = 6.0
-    if config.dth in (None, ""):
-        config.dth = 1.27
-    if not config.os:
-        config.os = "f"
-    if config.sod in (None, ""):
-        config.sod = 0.5
-    if not config.qcop:
-        config.qcop = "b"
-    if not config.dtf1:
-        config.dtf1 = "%Y-%m-%d %H:%M:%S"
+    for attr, folder in (("d", "Input"), ("o", "Output"), ("e", "Export"), ("p", "Plots")):
+        if not getattr(config, attr):
+            setattr(config, attr, str(home / folder))
+    for attr, default in _TRUTHY_STR_DEFAULTS.items():
+        if not getattr(config, attr):
+            setattr(config, attr, default)
+    for attr, default in _EMPTY_NUM_DEFAULTS.items():
+        if getattr(config, attr) in (None, ""):
+            setattr(config, attr, default)
     if not config.dtf2:
         config.dtf2 = config.dtf1
     if not config.dtf3:
         config.dtf3 = config.dtf1
-    if not config.prof:
-        config.prof = "f"
-    if config.pint in (None, ""):
-        config.pint = 0.02
-    if not config.mepr:
-        config.mepr = "f"
-    if not config.gcpr:
-        config.gcpr = "f"
-    if not config.lnpr:
-        config.lnpr = "f"
-    if not config.warn:
-        config.warn = "f"
-    if not config.verb:
-        config.verb = "f"
-    if config.chkth in (None, ""):
-        config.chkth = 0.9
-    if config.spkth in (None, ""):
-        config.spkth = 0.9
-    if config.strth in (None, ""):
-        config.strth = 2.0
-    if config.stkth in (None, ""):
-        config.stkth = 4.0
-    if not config.delim:
-        config.delim = " "
-    if not config.pm:
-        config.pm = "f"
-    if not config.ns:
-        config.ns = "f"
-    if not config.kg:
-        config.kg = "AUTO"
-    if not config.st:
-        config.st = "f"
-    if not config.jm:
-        config.jm = "f"
-    if not config.gf:
-        config.gf = "legacy"
-    if not config.tauqc:
-        config.tauqc = "auto"
-    if not config.ir:
-        config.ir = "f"
-
     return config
 
 

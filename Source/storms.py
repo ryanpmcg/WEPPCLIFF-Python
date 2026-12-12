@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Union
+from typing import List, Sequence, Union
 
 import numpy as np
 import pandas as pd
@@ -12,6 +12,43 @@ from .data_model import WeppcliffData
 from .time_bounds import time_bounds
 
 DT_LIST = ["DT_1", "DT_2", "DT_3"]
+
+
+def _time_bound_sources(
+    precip_ts_df: int,
+    alt_ts_df: int,
+    d_ts_df: int,
+    config: WeppcliffConfig,
+) -> List[tuple[int, str]]:
+    if config.cv.upper() == "F":
+        return [(precip_ts_df, "DT_1")]
+    sources: List[tuple[int, str]] = []
+    if not config.is_true("ipb"):
+        sources.append((precip_ts_df, "DT_1"))
+    if config.is_true("alt"):
+        sources.append((alt_ts_df, "DT_2"))
+    sources.append((d_ts_df, "DT_3"))
+    return sources
+
+
+def _trim_slot_groups(
+    data: WeppcliffData,
+    bounds: Sequence[pd.Timestamp],
+    config: WeppcliffConfig,
+) -> None:
+    if config.cv.upper() == "F":
+        groups = [5]
+    elif config.is_true("alt"):
+        groups = [5, 6, 7]
+    else:
+        groups = [5, 7]
+
+    for j in groups:
+        df = data[j]
+        dt_col = DT_LIST[j - 5]
+        dt_series = pd.to_datetime(df[dt_col])
+        mask = (dt_series >= bounds[0]) & (dt_series <= bounds[1])
+        data[j] = df.loc[mask].reset_index(drop=True)
 
 
 def trim_data(
@@ -26,62 +63,13 @@ def trim_data(
     config.verbose("Trimming to specified time period...")
     data = break_storms(data, precip_ts_df, event_list, config)
 
-    maxs: List[pd.Timestamp] = []
-    mins: List[pd.Timestamp] = []
-
-    if config.is_true("alt") and not config.is_true("ipb") and config.cv.upper() != "F":
-        maxs = [
-            pd.to_datetime(data[precip_ts_df]["DT_1"]).max(),
-            pd.to_datetime(data[alt_ts_df]["DT_2"]).max(),
-            pd.to_datetime(data[d_ts_df]["DT_3"]).max(),
-        ]
-        mins = [
-            pd.to_datetime(data[precip_ts_df]["DT_1"]).min(),
-            pd.to_datetime(data[alt_ts_df]["DT_2"]).min(),
-            pd.to_datetime(data[d_ts_df]["DT_3"]).min(),
-        ]
-    elif not config.is_true("alt") and not config.is_true("ipb") and config.cv.upper() != "F":
-        maxs = [
-            pd.to_datetime(data[precip_ts_df]["DT_1"]).max(),
-            pd.to_datetime(data[d_ts_df]["DT_3"]).max(),
-        ]
-        mins = [
-            pd.to_datetime(data[precip_ts_df]["DT_1"]).min(),
-            pd.to_datetime(data[d_ts_df]["DT_3"]).min(),
-        ]
-    elif config.is_true("alt") and config.is_true("ipb") and config.cv.upper() != "F":
-        maxs = [
-            pd.to_datetime(data[alt_ts_df]["DT_2"]).max(),
-            pd.to_datetime(data[d_ts_df]["DT_3"]).max(),
-        ]
-        mins = [
-            pd.to_datetime(data[alt_ts_df]["DT_2"]).min(),
-            pd.to_datetime(data[d_ts_df]["DT_3"]).min(),
-        ]
-    elif not config.is_true("alt") and config.is_true("ipb") and config.cv.upper() != "F":
-        maxs = [pd.to_datetime(data[d_ts_df]["DT_3"]).max()]
-        mins = [pd.to_datetime(data[d_ts_df]["DT_3"]).min()]
-    elif config.cv.upper() == "F":
-        maxs = [pd.to_datetime(data[precip_ts_df]["DT_1"]).max()]
-        mins = [pd.to_datetime(data[precip_ts_df]["DT_1"]).min()]
-
-    start = max(mins)
-    end = min(maxs)
+    sources = _time_bound_sources(precip_ts_df, alt_ts_df, d_ts_df, config)
+    series_list = [pd.to_datetime(data[slot][col]) for slot, col in sources]
+    start = max(s.min() for s in series_list)
+    end = min(s.max() for s in series_list)
     bounds = time_bounds(start, end, config)
 
-    if config.is_true("alt"):
-        groups = [5, 6, 7]
-    else:
-        groups = [5, 7]
-    if config.cv.upper() == "F":
-        groups = [5]
-
-    for j in groups:
-        df = data[j]
-        dt_col = DT_LIST[j - 5]
-        dt_series = pd.to_datetime(df[dt_col])
-        mask = (dt_series >= bounds[0]) & (dt_series <= bounds[1])
-        data[j] = df.loc[mask].reset_index(drop=True)
+    _trim_slot_groups(data, bounds, config)
 
     config.days_count = (bounds[1] - bounds[0]).total_seconds() / 86400.0
     meta = data.metadata
@@ -240,6 +228,77 @@ def int_30m(
     return out
 
 
+def _window_sum_reverse_at(
+    cum_vec: np.ndarray,
+    sum_vec: np.ndarray,
+    dur_vec: np.ndarray,
+    j: int,
+    w0: int,
+    w1: int,
+    threshold: float,
+) -> float:
+    now = cum_vec[j]
+    lim = max(-1.0, now - threshold)
+    sum_var = 0.0
+    matched = False
+    edge_cross = 0.0
+    edge_sum = 0.0
+    edge_dur = 0.0
+    first = True
+    for k in range(w0, w1):
+        c = cum_vec[k]
+        if c <= now and c > lim:
+            matched = True
+            s = sum_vec[k]
+            d = dur_vec[k]
+            if not np.isnan(s):
+                sum_var += s
+            if first:
+                edge_cross = lim - (c - d)
+                edge_sum = s
+                edge_dur = d
+                first = False
+    if not matched:
+        return np.nan
+    if edge_cross > 0.0 and edge_dur > 0.0:
+        sum_var -= edge_sum * edge_cross / edge_dur
+    return sum_var
+
+
+def _window_sum_forward_at(
+    cum_vec: np.ndarray,
+    sum_vec: np.ndarray,
+    dur_vec: np.ndarray,
+    j: int,
+    w0: int,
+    w1: int,
+    threshold: float,
+) -> float:
+    now = cum_vec[j] - dur_vec[j]
+    lim = now + threshold
+    sum_var = 0.0
+    matched = False
+    edge_cross = 0.0
+    edge_sum = 0.0
+    edge_dur = 0.0
+    for k in range(w0, w1):
+        c = cum_vec[k]
+        d = dur_vec[k]
+        if c > now and (c - d) < lim:
+            matched = True
+            s = sum_vec[k]
+            if not np.isnan(s):
+                sum_var += s
+            edge_cross = c - lim
+            edge_sum = s
+            edge_dur = d
+    if not matched:
+        return np.nan
+    if edge_cross > 0.0 and edge_dur > 0.0:
+        sum_var -= edge_sum * edge_cross / edge_dur
+    return sum_var
+
+
 def _smart_window_sum_reference(
     cum_vec: np.ndarray,
     sum_vec: np.ndarray,
@@ -251,70 +310,89 @@ def _smart_window_sum_reference(
     """Reference implementation — slice-based, no per-iteration arange."""
     n = len(cum_vec)
     sum_out = np.full(n, np.nan, dtype=np.float64)
-    is_reverse = direction == "reverse"
+    step_fn = _window_sum_reverse_at if direction == "reverse" else _window_sum_forward_at
 
     for j in range(n):
         w0 = max(j - rows, 0)
         w1 = min(j + rows, n - 1) + 1
-        sum_var = 0.0
-        matched = False
-
-        if is_reverse:
-            now = cum_vec[j]
-            lim = max(-1.0, now - threshold)
-            edge_cross = 0.0
-            edge_sum = 0.0
-            edge_dur = 0.0
-            first = True
-            for k in range(w0, w1):
-                c = cum_vec[k]
-                if c <= now and c > lim:
-                    matched = True
-                    s = sum_vec[k]
-                    d = dur_vec[k]
-                    if not np.isnan(s):
-                        sum_var += s
-                    if first:
-                        edge_cross = lim - (c - d)
-                        edge_sum = s
-                        edge_dur = d
-                        first = False
-        else:
-            now = cum_vec[j] - dur_vec[j]
-            lim = now + threshold
-            edge_cross = 0.0
-            edge_sum = 0.0
-            edge_dur = 0.0
-            for k in range(w0, w1):
-                c = cum_vec[k]
-                d = dur_vec[k]
-                if c > now and (c - d) < lim:
-                    matched = True
-                    s = sum_vec[k]
-                    if not np.isnan(s):
-                        sum_var += s
-                    edge_cross = c - lim
-                    edge_sum = s
-                    edge_dur = d
-
-        if not matched:
-            sum_out[j] = np.nan
-            continue
-
-        if is_reverse:
-            if edge_cross > 0 and edge_dur > 0:
-                sum_var -= edge_sum * edge_cross / edge_dur
-        else:
-            if edge_cross > 0 and edge_dur > 0:
-                sum_var -= edge_sum * edge_cross / edge_dur
-
-        sum_out[j] = sum_var
+        sum_out[j] = step_fn(cum_vec, sum_vec, dur_vec, j, w0, w1, threshold)
 
     return sum_out
 
 
 try:
     from numba import njit
+
+    @njit(cache=True)
+    def _window_sum_reverse_numba(
+        cum_vec: np.ndarray,
+        sum_vec: np.ndarray,
+        dur_vec: np.ndarray,
+        j: int,
+        w0: int,
+        w1: int,
+        threshold: float,
+    ) -> float:
+        now = cum_vec[j]
+        lim = max(-1.0, now - threshold)
+        sum_var = 0.0
+        matched = False
+        edge_cross = 0.0
+        edge_sum = 0.0
+        edge_dur = 0.0
+        first = True
+        for k in range(w0, w1):
+            c = cum_vec[k]
+            if c <= now and c > lim:
+                matched = True
+                s = sum_vec[k]
+                d = dur_vec[k]
+                if not np.isnan(s):
+                    sum_var += s
+                if first:
+                    edge_cross = lim - (c - d)
+                    edge_sum = s
+                    edge_dur = d
+                    first = False
+        if not matched:
+            return np.nan
+        if edge_cross > 0.0 and edge_dur > 0.0:
+            sum_var -= edge_sum * edge_cross / edge_dur
+        return sum_var
+
+    @njit(cache=True)
+    def _window_sum_forward_numba(
+        cum_vec: np.ndarray,
+        sum_vec: np.ndarray,
+        dur_vec: np.ndarray,
+        j: int,
+        w0: int,
+        w1: int,
+        threshold: float,
+    ) -> float:
+        now = cum_vec[j] - dur_vec[j]
+        lim = now + threshold
+        sum_var = 0.0
+        matched = False
+        edge_cross = 0.0
+        edge_sum = 0.0
+        edge_dur = 0.0
+        for k in range(w0, w1):
+            c = cum_vec[k]
+            d = dur_vec[k]
+            if c > now and (c - d) < lim:
+                matched = True
+                s = sum_vec[k]
+                if not np.isnan(s):
+                    sum_var += s
+                edge_cross = c - lim
+                edge_sum = s
+                edge_dur = d
+        if not matched:
+            return np.nan
+        if edge_cross > 0.0 and edge_dur > 0.0:
+            sum_var -= edge_sum * edge_cross / edge_dur
+        return sum_var
 
     @njit(cache=True)
     def _smart_window_sum_numba(
@@ -330,51 +408,14 @@ try:
         for j in range(n):
             w0 = max(j - rows, 0)
             w1 = min(j + rows, n - 1) + 1
-            sum_var = 0.0
-            matched = False
-            edge_cross = 0.0
-            edge_sum = 0.0
-            edge_dur = 0.0
-            last_k = -1
-
             if is_reverse:
-                now = cum_vec[j]
-                lim = max(-1.0, now - threshold)
-                first = True
-                for k in range(w0, w1):
-                    c = cum_vec[k]
-                    if c <= now and c > lim:
-                        matched = True
-                        s = sum_vec[k]
-                        d = dur_vec[k]
-                        if not np.isnan(s):
-                            sum_var += s
-                        if first:
-                            edge_cross = lim - (c - d)
-                            edge_sum = s
-                            edge_dur = d
-                            first = False
+                sum_out[j] = _window_sum_reverse_numba(
+                    cum_vec, sum_vec, dur_vec, j, w0, w1, threshold
+                )
             else:
-                now = cum_vec[j] - dur_vec[j]
-                lim = now + threshold
-                for k in range(w0, w1):
-                    c = cum_vec[k]
-                    d = dur_vec[k]
-                    if c > now and (c - d) < lim:
-                        matched = True
-                        s = sum_vec[k]
-                        if not np.isnan(s):
-                            sum_var += s
-                        edge_cross = c - lim
-                        edge_sum = s
-                        edge_dur = d
-
-            if not matched:
-                sum_out[j] = np.nan
-            else:
-                if edge_cross > 0.0 and edge_dur > 0.0:
-                    sum_var -= edge_sum * edge_cross / edge_dur
-                sum_out[j] = sum_var
+                sum_out[j] = _window_sum_forward_numba(
+                    cum_vec, sum_vec, dur_vec, j, w0, w1, threshold
+                )
         return sum_out
 
     _USE_NUMBA = True

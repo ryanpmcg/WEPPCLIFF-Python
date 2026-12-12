@@ -60,6 +60,22 @@ def phigi_impute_solar_stage(
     return result
 
 
+def _record_l2_fit_report(
+    rep: ImputationReport,
+    model: WeatherTypeModel,
+    components: np.ndarray,
+) -> None:
+    """Record fitted L2 seasonal mixture counts and assigned labels on ``rep``."""
+    rep.weather_type_seasons_fitted = model.n_seasons_fitted
+    rep.weather_type_components = {
+        str(s): m.n_components for s, m in sorted(model.seasons.items())
+    }
+    rep.notes.append(
+        f"L2 fitted {model.n_seasons_fitted} seasonal mixtures; "
+        f"assigned {int((components >= 0).sum())} day labels"
+    )
+
+
 def phigi_fit_weather_types(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series,
@@ -81,8 +97,7 @@ def phigi_fit_weather_types(
         rep.strategies.append("local_weather_mixture")
 
     panel = dly_var_df.copy()
-    need_cols = ["SO_RAD", "MIN_TEMP", "MAX_TEMP", "W_VEL", "DP_TEMP"]
-    for col in need_cols:
+    for col in ("SO_RAD", "MIN_TEMP", "MAX_TEMP", "W_VEL", "DP_TEMP"):
         if col not in panel.columns:
             rep.notes.append(f"L2 skipped: missing column {col}")
             config.phigi_report = rep
@@ -90,28 +105,17 @@ def phigi_fit_weather_types(
             return config.phigi_weather_types
 
     base_seed = int(getattr(config, "seed", 42))
+    lat_deg = float(config.lat)
+    elev_m = _station_elev_m(data)
     model = fit_local_weather_types(
         panel,
         yyyymmdd,
-        lat_deg=float(config.lat),
-        elev_m=_station_elev_m(data),
+        lat_deg=lat_deg,
+        elev_m=elev_m,
         rng=np.random.default_rng(base_seed + 10),
     )
-    components = assign_weather_types(
-        panel,
-        yyyymmdd,
-        model,
-        lat_deg=float(config.lat),
-        elev_m=_station_elev_m(data),
-    )
-    rep.weather_type_seasons_fitted = model.n_seasons_fitted
-    rep.weather_type_components = {
-        str(s): m.n_components for s, m in sorted(model.seasons.items())
-    }
-    rep.notes.append(
-        f"L2 fitted {model.n_seasons_fitted} seasonal mixtures; "
-        f"assigned {int((components >= 0).sum())} day labels"
-    )
+    components = assign_weather_types(panel, yyyymmdd, model, lat_deg=lat_deg, elev_m=elev_m)
+    _record_l2_fit_report(rep, model, components)
     config.phigi_weather_types = model
     config.phigi_weather_type_labels = components
     config.phigi_report = rep
@@ -138,6 +142,54 @@ def phigi_cluster_lut(
     return pd.DataFrame({"YYYYMMDD": dates.values, "CLUSTER": clusters})
 
 
+def _record_cluster_wiring(
+    config: "WeppcliffConfig",
+    n_unique: int,
+    context: str,
+) -> None:
+    """Append L2 cluster wiring strategy tag and note to ``config.phigi_report``."""
+    rep = getattr(config, "phigi_report", None)
+    if rep is None:
+        return
+    if context == "solar":
+        if "weather_type_tau_donors" not in rep.strategies:
+            rep.strategies.append("weather_type_tau_donors")
+        rep.notes.append(
+            f"L2 CLUSTER wired for solar τ donors ({n_unique} weather-type strata)"
+        )
+    else:
+        if "weather_type_cluster" not in rep.strategies:
+            rep.strategies.append("weather_type_cluster")
+        suffix = " (refreshed after solar)" if context == "mice_refresh" else ""
+        rep.notes.append(
+            f"L2 CLUSTER wired for MICE ({n_unique} weather-type strata){suffix}"
+        )
+    config.phigi_report = rep
+
+
+def _wire_data_slot_clusters(
+    data: "WeppcliffData | None",
+    lut: pd.DataFrame,
+    *,
+    dly_ts_out: int | None,
+    pcp_ts_out: int | None,
+) -> None:
+    """Merge L2 CLUSTER lookup onto optional daily and precip data slots."""
+    if data is None:
+        return
+    if dly_ts_out is not None:
+        slot = data.slot_df(dly_ts_out).copy()
+        if "YYYYMMDD" in slot.columns:
+            slot["YYYYMMDD"] = slot["YYYYMMDD"].astype(str)
+            slot = slot.drop(columns=["CLUSTER"], errors="ignore")
+            data[dly_ts_out] = slot.merge(lut, on="YYYYMMDD", how="left")
+    if pcp_ts_out is not None:
+        pcp = data.slot_df(pcp_ts_out).copy()
+        pcp["YYYYMMDD"] = pd.to_datetime(pcp["DT_1"], errors="coerce").dt.strftime("%Y%m%d")
+        pcp = pcp.drop(columns=["CLUSTER"], errors="ignore")
+        data[pcp_ts_out] = pcp.merge(lut, on="YYYYMMDD", how="left")
+
+
 def phigi_wire_weather_type_clusters(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series,
@@ -160,46 +212,11 @@ def phigi_wire_weather_type_clusters(
 
     config.phigi_cluster_lut = lut
     config.impute_granularity = "weather_type"
-
-    rep = getattr(config, "phigi_report", None)
-    if rep is not None:
-        n_unique = int(lut["CLUSTER"].nunique())
-        if context == "solar":
-            if "weather_type_tau_donors" not in rep.strategies:
-                rep.strategies.append("weather_type_tau_donors")
-            rep.notes.append(
-                f"L2 CLUSTER wired for solar τ donors ({n_unique} weather-type strata)"
-            )
-        else:
-            if "weather_type_cluster" not in rep.strategies:
-                rep.strategies.append("weather_type_cluster")
-            suffix = " (refreshed after solar)" if context == "mice_refresh" else ""
-            rep.notes.append(
-                f"L2 CLUSTER wired for MICE ({n_unique} weather-type strata){suffix}"
-            )
-        config.phigi_report = rep
+    _record_cluster_wiring(config, int(lut["CLUSTER"].nunique()), context)
 
     out = dly_var_df.copy()
     out["CLUSTER"] = lut["CLUSTER"].to_numpy()
-
-    if data is not None and dly_ts_out is not None:
-        slot = data.slot_df(dly_ts_out).copy()
-        if "YYYYMMDD" in slot.columns:
-            slot["YYYYMMDD"] = slot["YYYYMMDD"].astype(str)
-            if "CLUSTER" in slot.columns:
-                slot = slot.drop(columns=["CLUSTER"])
-            slot = slot.merge(lut, on="YYYYMMDD", how="left")
-            data[dly_ts_out] = slot
-
-    if data is not None and pcp_ts_out is not None:
-        pcp = data.slot_df(pcp_ts_out).copy()
-        ymd = pd.to_datetime(pcp["DT_1"], errors="coerce").dt.strftime("%Y%m%d")
-        pcp["YYYYMMDD"] = ymd
-        if "CLUSTER" in pcp.columns:
-            pcp = pcp.drop(columns=["CLUSTER"])
-        pcp = pcp.merge(lut, on="YYYYMMDD", how="left")
-        data[pcp_ts_out] = pcp
-
+    _wire_data_slot_clusters(data, lut, dly_ts_out=dly_ts_out, pcp_ts_out=pcp_ts_out)
     return out
 
 

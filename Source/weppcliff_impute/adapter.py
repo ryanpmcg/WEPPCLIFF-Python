@@ -195,49 +195,47 @@ def _jomo_multivariate_method(imp_method: str, *, im_override: str, quick_impute
     return "jomoImpute"
 
 
-def _run_jomo_block(
+def _encode_cluster_frame(
     fil_df: pd.DataFrame,
     value_cols: list[str],
-    *,
-    imp_method: str,
-    config: ImputeConfig,
-) -> pd.DataFrame:
-    """Multivariate JOMO/PAN block with CLUSTER as level-2 indicator."""
-    from Source.weppcliff_impute.constraints import non_negative_posts, temperature_posts
-    from Source.weppcliff_impute.setup import (
-        adaptive_maxit,
-        dataframe_to_matrix,
-        resolve_imp_method,
-    )
-    from pymice.methods.jomo_formula import type_row_from_roles
-
-    work = fil_df.copy()
+    extra_fixed: list[str] | None = None,
+) -> tuple[pd.DataFrame, list[str]]:
+    extra = extra_fixed or []
+    work = fil_df[["CLUSTER", *value_cols, *extra]].copy()
     clusters = pd.to_numeric(work["CLUSTER"], errors="coerce")
     codes, _ = pd.factorize(clusters)
     work["_CLUSTER_CODE_"] = codes.astype(float)
+    names = ["_CLUSTER_CODE_", *value_cols, *extra]
+    return work[names].copy(), names
 
-    extra_fixed: list[str] = []
-    if "_YEAR_BLOCK_" in work.columns:
-        extra_fixed.append("_YEAR_BLOCK_")
 
-    names = ["_CLUSTER_CODE_", *value_cols, *extra_fixed]
-    sub = work[names].copy()
+def _finish_multilevel_mice(
+    mids: Any,
+    names: list[str],
+    specs: list[VariableSpec],
+    sub: pd.DataFrame,
+    fil_df: pd.DataFrame,
+    value_cols: list[str],
+) -> pd.DataFrame:
+    completed = complete(mids, 1)
+    if not isinstance(completed, np.ndarray):
+        raise TypeError("expected numpy array from complete()")
+    filled = _matrix_to_frame(completed, names, specs, sub)
+    out = fil_df.copy()
+    out[value_cols] = filled[value_cols]
+    return out
 
-    matrix, specs = dataframe_to_matrix(sub, names)
-    where = np.isnan(matrix)
-    where[:, 0] = False
-    for col in extra_fixed:
-        where[:, names.index(col)] = False
 
-    n_complete = int(np.sum(np.all(~np.isnan(matrix), axis=1)))
-    maxit = adaptive_maxit(n_complete, matrix.shape[0], config.io)
-    _, maxit_cap = resolve_imp_method(
-        imp_method,
-        im_override=config.im,
-        quick_impute=str(config.qi).upper() == "T",
-    )
-    if maxit_cap is not None:
-        maxit = min(maxit, maxit_cap)
+def _jomo_block_spec(
+    names: list[str],
+    value_cols: list[str],
+    extra_fixed: list[str],
+    *,
+    imp_method: str,
+    config: ImputeConfig,
+) -> tuple[Any, dict[str, Any], dict[str, str], dict[str, Any]]:
+    from Source.weppcliff_impute.constraints import non_negative_posts, temperature_posts
+    from pymice.methods.jomo_formula import type_row_from_roles
 
     mv_method = _jomo_multivariate_method(
         imp_method,
@@ -255,7 +253,57 @@ def _run_jomo_block(
     block_pred = {block_name: type_row}
     methods = {block_name: mv_method}
     post = {**temperature_posts(names), **non_negative_posts(names)}
+    return blocks, block_pred, methods, post
 
+
+def _prepare_jomo_matrix(
+    fil_df: pd.DataFrame,
+    value_cols: list[str],
+    extra_fixed: list[str],
+    *,
+    imp_method: str,
+    config: ImputeConfig,
+):
+    from Source.weppcliff_impute.setup import (
+        adaptive_maxit,
+        dataframe_to_matrix,
+        resolve_imp_method,
+    )
+
+    sub, names = _encode_cluster_frame(fil_df, value_cols, extra_fixed)
+    matrix, specs = dataframe_to_matrix(sub, names)
+    where = np.isnan(matrix)
+    where[:, 0] = False
+    for col in extra_fixed:
+        where[:, names.index(col)] = False
+
+    n_complete = int(np.sum(np.all(~np.isnan(matrix), axis=1)))
+    maxit = adaptive_maxit(n_complete, matrix.shape[0], config.io)
+    _, maxit_cap = resolve_imp_method(
+        imp_method,
+        im_override=config.im,
+        quick_impute=str(config.qi).upper() == "T",
+    )
+    if maxit_cap is not None:
+        maxit = min(maxit, maxit_cap)
+    return sub, names, matrix, specs, where, maxit
+
+
+def _run_jomo_block(
+    fil_df: pd.DataFrame,
+    value_cols: list[str],
+    *,
+    imp_method: str,
+    config: ImputeConfig,
+) -> pd.DataFrame:
+    """Multivariate JOMO/PAN block with CLUSTER as level-2 indicator."""
+    extra_fixed = ["_YEAR_BLOCK_"] if "_YEAR_BLOCK_" in fil_df.columns else []
+    sub, names, matrix, specs, where, maxit = _prepare_jomo_matrix(
+        fil_df, value_cols, extra_fixed, imp_method=imp_method, config=config
+    )
+    blocks, block_pred, methods, post = _jomo_block_spec(
+        names, value_cols, extra_fixed, imp_method=imp_method, config=config
+    )
     with _suppress_zero_variance_corr_warnings():
         mids = mice(
             matrix,
@@ -273,13 +321,7 @@ def _run_jomo_block(
             n_burn=min(50, max(20, maxit)),
             n_iter=min(10, max(2, maxit // 5)),
         )
-    completed = complete(mids, 1)
-    if not isinstance(completed, np.ndarray):
-        raise TypeError("expected numpy array from complete()")
-    filled = _matrix_to_frame(completed, names, specs, sub)
-    out = fil_df.copy()
-    out[value_cols] = filled[value_cols]
-    return out
+    return _finish_multilevel_mice(mids, names, specs, sub, fil_df, value_cols)
 
 
 def _run_2l_norm(
@@ -290,21 +332,13 @@ def _run_2l_norm(
     config: ImputeConfig,
 ) -> pd.DataFrame:
     """Unified multilevel imputation with CLUSTER as level-2 indicator."""
-    work = fil_df[["CLUSTER", *value_cols]].copy()
-    clusters = pd.to_numeric(work["CLUSTER"], errors="coerce")
-    codes, _ = pd.factorize(clusters)
-    work["_CLUSTER_CODE_"] = codes.astype(float)
-    impute_cols = ["_CLUSTER_CODE_", *value_cols]
-    sub = work[impute_cols].copy()
+    from Source.weppcliff_impute.setup import dataframe_to_matrix, resolve_imp_method
 
-    names = list(sub.columns)
+    sub, names = _encode_cluster_frame(fil_df, value_cols)
     n_complete = int(sub.notna().all(axis=1).sum())
     maxit = min(config.io, max(20, int(np.ceil(100 - 100 * n_complete / max(len(sub), 1)))))
 
-    from Source.weppcliff_impute.setup import dataframe_to_matrix, resolve_imp_method
-
     matrix, specs = dataframe_to_matrix(sub, names)
-    np.isnan(matrix)
     method_str, maxit_cap = resolve_imp_method(
         imp_method,
         im_override=config.im,
@@ -338,13 +372,7 @@ def _run_2l_norm(
             seed=config.seed,
             print=str(config.iv).upper() == "T",
         )
-    completed = complete(mids, 1)
-    if not isinstance(completed, np.ndarray):
-        raise TypeError("expected numpy array from complete()")
-    filled = _matrix_to_frame(completed, names, specs, sub)
-    out = fil_df.copy()
-    out[value_cols] = filled[value_cols]
-    return out
+    return _finish_multilevel_mice(mids, names, specs, sub, fil_df, value_cols)
 
 
 def _config_from_any(config: ImputeConfig | Any | None) -> ImputeConfig:
@@ -370,6 +398,30 @@ def _config_from_any(config: ImputeConfig | Any | None) -> ImputeConfig:
     )
 
 
+def _run_resilient_with_report(
+    fil_df: pd.DataFrame,
+    imp_method: str,
+    config: ImputeConfig,
+    *,
+    date_index: pd.Index | None,
+    dates_yyyymmdd: list[str] | None,
+) -> pd.DataFrame:
+    from Source.weppcliff_impute.diagnostics import format_report
+    from Source.weppcliff_impute.resilience import resilient_impute_by_cluster
+
+    out, report = resilient_impute_by_cluster(
+        fil_df,
+        imp_method,
+        config,
+        granularity=config.granularity,
+        date_index=date_index,
+        dates_yyyymmdd=dates_yyyymmdd,
+    )
+    if str(config.verb).upper() == "T" or str(config.iv).upper() == "T":
+        print(format_report(report))
+    return out
+
+
 def impute_by_cluster(
     fil_df: pd.DataFrame,
     imp_method: str,
@@ -385,40 +437,27 @@ def impute_by_cluster(
     Falls back to cluster means when ``config.pm`` is ``f`` or on failure.
     """
     config = _config_from_any(config)
-
     if "CLUSTER" not in fil_df.columns:
         raise ValueError("fil_df must contain a CLUSTER column")
 
     fil_df = coerce_numeric_impute_frame(fil_df)
     value_cols = _numeric_value_cols(
         fil_df,
-        [
-            c
-            for c in fil_df.columns
-            if c not in ("CLUSTER", "_YEAR_BLOCK_", "YYYYMMDD", "YYYYMM", "DT_1", "COUNT")
-        ],
+        [c for c in fil_df.columns if c not in _SKIP_NUMERIC_COERCE],
     )
     if not value_cols:
         return fil_df
-
     if str(config.pm).upper() != "T":
         return _mean_fill(fil_df, value_cols, fil_df["CLUSTER"])
 
     try:
-        from Source.weppcliff_impute.diagnostics import format_report
-        from Source.weppcliff_impute.resilience import resilient_impute_by_cluster
-
-        out, report = resilient_impute_by_cluster(
+        return _run_resilient_with_report(
             fil_df,
             imp_method,
             config,
-            granularity=config.granularity,
             date_index=date_index,
             dates_yyyymmdd=dates_yyyymmdd,
         )
-        if str(config.verb).upper() == "T" or str(config.iv).upper() == "T":
-            print(format_report(report))
-        return out
     except Exception:
         if fallback_mean:
             return _mean_fill(fil_df, value_cols, fil_df["CLUSTER"])

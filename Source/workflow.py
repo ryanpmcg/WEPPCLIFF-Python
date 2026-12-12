@@ -84,17 +84,8 @@ def _load_and_preprocess(file_path: str, config: WeppcliffConfig):
     return preprocess_file(file, config)
 
 
-def core_workflow(file, config: WeppcliffConfig) -> None:
-    set_config(config)
-    assign_final_args(config)
-
-    x = [1, 3]
-    if config.cv_off:
-        x = [1]
-        config.id = "f"
-        config.qc = "f"
-        config.apply_runtime_flags()
-
+def _prepare_workflow_slots(file, x: list[int], config: WeppcliffConfig):
+    """Store, convert, duration-calc, unit-convert, QC, and trim raw input slots."""
     data = store_data(file, config)
     data = convert_data(data, config)
     data = remove_missing_datetime_rows(data, config)
@@ -106,26 +97,11 @@ def core_workflow(file, config: WeppcliffConfig) -> None:
     data = initialize_qc_data(data, config)
     if config.do_qc:
         data = quality_check_inputs(data, config)
-    data = trim_data(data, 5, 6, 7, 8, config)
-    if config.do_ei:
-        data = calculate_erosion_indices(data, 8, 9, config)
-    if not config.cv_off:
-        data = process_daily_data(data, 7, 6, 10, 11, 12, 13, config)
-    data = process_precip_data(data, 5, 10, 11, 12, 13, config)
-    if not config.cv_off and int(config.bf) == 1:
-        raw_violations = validate_raw_bps(data.slot_df(10), data.slot_df(5))
-        if raw_violations and config.do_verb:
-            print(
-                LR,
-                f"Warning: {len(raw_violations)} raw BPS inconsistencies detected.",
-                end="",
-            )
-    if config.do_qc:
-        data = quality_check_outputs(data, 10, config)
-    data = annual_summary(data, 12, 14, config)
-    data = preserve_missing_data(data, [13], config)
-    if config.do_id:
-        data = fill_workflow(data, config)
+    return trim_data(data, 5, 6, 7, 8, config)
+
+
+def _emit_workflow_outputs(data, config: WeppcliffConfig) -> None:
+    """Run optional plotting, tabular exports, and CLIGEN .cli generation."""
     if config.do_pd:
         graph_data(data)
     if int(config.ed) > 0:
@@ -135,6 +111,34 @@ def core_workflow(file, config: WeppcliffConfig) -> None:
         slots = _slots(config)
         export = generate_export_data(data, slots.daily_ts, slots.precip_qc)
         create_cli_file(data, header, export)
+
+
+def core_workflow(file, config: WeppcliffConfig) -> None:
+    """Execute the end-to-end single-station WEPPCLIFF processing pipeline."""
+    set_config(config)
+    assign_final_args(config)
+    x = [1] if config.cv_off else [1, 3]
+    if config.cv_off:
+        config.id, config.qc = "f", "f"
+        config.apply_runtime_flags()
+
+    data = _prepare_workflow_slots(file, x, config)
+    if config.do_ei:
+        data = calculate_erosion_indices(data, 8, 9, config)
+    if not config.cv_off:
+        data = process_daily_data(data, 7, 6, 10, 11, 12, 13, config)
+    data = process_precip_data(data, 5, 10, 11, 12, 13, config)
+    if not config.cv_off and int(config.bf) == 1:
+        raw_violations = validate_raw_bps(data.slot_df(10), data.slot_df(5))
+        if raw_violations and config.do_verb:
+            print(LR, f"Warning: {len(raw_violations)} raw BPS inconsistencies detected.", end="")
+    if config.do_qc:
+        data = quality_check_outputs(data, 10, config)
+    data = annual_summary(data, 12, 14, config)
+    data = preserve_missing_data(data, [13], config)
+    if config.do_id:
+        data = fill_workflow(data, config)
+    _emit_workflow_outputs(data, config)
 
 
 def _process_station(file_path: str, config_blob: bytes) -> float:

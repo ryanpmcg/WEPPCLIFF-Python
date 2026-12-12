@@ -19,6 +19,43 @@ def _finalize_daily_ts(df: pd.DataFrame) -> pd.DataFrame:
     return replace_sentinels_columns(out, slice(2, None), vals=-99999, replace=np.nan)
 
 
+def _aggregate_daily_base(dly_df: pd.DataFrame, *, skipna: bool) -> pd.DataFrame:
+    dt_col = dly_df.columns[0]
+    dates = pd.to_datetime(dly_df[dt_col]).dt.strftime("%Y%m%d")
+    daily_agg = dly_df.groupby(dates).agg(
+        MIN_TEMP=("MIN_TEMP", lambda s: s.min(skipna=skipna)),
+        MAX_TEMP=("MAX_TEMP", lambda s: s.max(skipna=skipna)),
+        DP_TEMP=("DP_TEMP", lambda s: s.mean(skipna=skipna)),
+        W_VEL=("W_VEL", lambda s: s.mean(skipna=skipna)),
+        W_DIR=("W_DIR", lambda s: s.mean(skipna=skipna)),
+        SO_RAD=("SO_RAD", lambda s: s.sum(skipna=skipna)),
+    )
+    d_dly = pd.DataFrame({
+        "YYYYMMDD": daily_agg.index.astype(str),
+        "MIN_TEMP": daily_agg["MIN_TEMP"].values,
+        "MAX_TEMP": daily_agg["MAX_TEMP"].values,
+        "SO_RAD": daily_agg["SO_RAD"].values,
+        "W_VEL": daily_agg["W_VEL"].values,
+        "W_DIR": daily_agg["W_DIR"].values,
+        "DP_TEMP": daily_agg["DP_TEMP"].values,
+    })
+    return _finalize_daily_ts(d_dly)
+
+
+def _aggregate_period_mean(
+    d_dly: pd.DataFrame,
+    group_key: pd.Series,
+    key_name: str,
+    agg_names: list[str],
+    *,
+    skipna: bool,
+) -> pd.DataFrame:
+    out = groupby_mean(d_dly.iloc[:, 1:], group_key, skipna=skipna)
+    out.columns = [key_name] + agg_names
+    out = convert_df_type(out, slice(1, None), "n")
+    return replace_sentinels_columns(out, slice(2, None), vals=-99999, replace=np.nan)
+
+
 def process_daily_data(
     data: WeppcliffData,
     dly_in: int,
@@ -34,28 +71,7 @@ def process_daily_data(
     skipna = config.na_rm()
 
     dly_df = data[dly_in].dropna(subset=[data[dly_in].columns[0]]).copy()
-    dt_col = dly_df.columns[0]
-    dates = pd.to_datetime(dly_df[dt_col]).dt.strftime("%Y%m%d")
-
-    daily_agg = dly_df.groupby(dates).agg(
-        MIN_TEMP=("MIN_TEMP", lambda s: s.min(skipna=skipna)),
-        MAX_TEMP=("MAX_TEMP", lambda s: s.max(skipna=skipna)),
-        DP_TEMP=("DP_TEMP", lambda s: s.mean(skipna=skipna)),
-        W_VEL=("W_VEL", lambda s: s.mean(skipna=skipna)),
-        W_DIR=("W_DIR", lambda s: s.mean(skipna=skipna)),
-        SO_RAD=("SO_RAD", lambda s: s.sum(skipna=skipna)),
-    )
-
-    d_dly = pd.DataFrame({
-        "YYYYMMDD": daily_agg.index.astype(str),
-        "MIN_TEMP": daily_agg["MIN_TEMP"].values,
-        "MAX_TEMP": daily_agg["MAX_TEMP"].values,
-        "SO_RAD": daily_agg["SO_RAD"].values,
-        "W_VEL": daily_agg["W_VEL"].values,
-        "W_DIR": daily_agg["W_DIR"].values,
-        "DP_TEMP": daily_agg["DP_TEMP"].values,
-    })
-    d_dly = _finalize_daily_ts(d_dly)
+    d_dly = _aggregate_daily_base(dly_df, skipna=skipna)
     agg_names = ["MIN_TEMP", "MAX_TEMP", "SO_RAD", "W_VEL", "W_DIR", "DP_TEMP"]
 
     if config.do_alt and alt_in is not None:
@@ -66,29 +82,17 @@ def process_daily_data(
     data[dly_ts] = d_dly
 
     ymd_dt = pd.to_datetime(d_dly["YYYYMMDD"], format="%Y%m%d")
-    yyyymm = ymd_dt.dt.strftime("%Y%m")
-    yyyy = ymd_dt.dt.strftime("%Y")
-
-    mn_ts = groupby_mean(d_dly.iloc[:, 1:], yyyymm, skipna=skipna)
-    mn_ts.columns = ["YYYYMM"] + agg_names
-    mn_ts = convert_df_type(mn_ts, slice(1, None), "n")
-    mn_ts = replace_sentinels_columns(mn_ts, slice(2, None), vals=-99999, replace=np.nan)
-    data[mly_ts] = mn_ts
-
-    an_ts = groupby_mean(d_dly.iloc[:, 1:], yyyy, skipna=skipna)
-    an_ts.columns = ["YYYY"] + agg_names
-    an_ts = convert_df_type(an_ts, slice(1, None), "n")
-    an_ts = replace_sentinels_columns(an_ts, slice(2, None), vals=-99999, replace=np.nan)
-    data[yly_ts] = an_ts
+    data[mly_ts] = _aggregate_period_mean(
+        d_dly, ymd_dt.dt.strftime("%Y%m"), "YYYYMM", agg_names, skipna=skipna
+    )
+    data[yly_ts] = _aggregate_period_mean(
+        d_dly, ymd_dt.dt.strftime("%Y"), "YYYY", agg_names, skipna=skipna
+    )
 
     mm = ymd_dt.dt.strftime("%m").astype(int)
-    m_mean = groupby_mean(d_dly.iloc[:, 1:], mm, skipna=skipna)
-    m_mean.columns = ["MM"] + agg_names
-    m_mean = convert_df_type(m_mean, slice(1, None), "n")
-    m_mean = replace_sentinels_columns(m_mean, slice(2, None), vals=-99999, replace=np.nan)
+    m_mean = _aggregate_period_mean(d_dly, mm, "MM", agg_names, skipna=skipna)
     m_mean = fill_agg_df(m_mean, "MM", list(range(1, 13)), np.nan, config)
-    m_mean = convert_df_type(m_mean, slice(1, None), "n")
-    data[mly_mn] = m_mean
+    data[mly_mn] = convert_df_type(m_mean, slice(1, None), "n")
 
     return data
 

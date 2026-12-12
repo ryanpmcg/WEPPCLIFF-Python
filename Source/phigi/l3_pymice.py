@@ -28,6 +28,60 @@ def _pymice_available() -> bool:
         return False
 
 
+def _compute_tau_doy_predictors(
+    out: pd.DataFrame,
+    yyyymmdd: pd.Series,
+    *,
+    lat_deg: float,
+    elev_m: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute clear-sky transmittance τ and day-of-year predictors."""
+    dates = as_yyyymmdd_strings(yyyymmdd)
+    r_cs = clear_sky_series_langleys(dates.tolist(), lat_deg=lat_deg, elev_m=elev_m)
+    so_rad = pd.to_numeric(out.get("SO_RAD"), errors="coerce").to_numpy(dtype=np.float64)
+    tau = compute_tau(so_rad, r_cs)
+    doy = np.array([day_of_year_from_yyyymmdd(d) for d in dates], dtype=np.float64)
+    return tau, doy
+
+
+def _fill_cluster_with_pymice(
+    out: pd.DataFrame,
+    loc: pd.Index,
+    value_cols: list[str],
+    *,
+    tau: np.ndarray,
+    doy: np.ndarray,
+    cluster,
+    imp_method: str,
+    cfg,
+    rep: ImputationReport,
+    run_mice,
+) -> int:
+    """Run PyMICE on one cluster block if gaps and enough complete donors exist."""
+    block = out.loc[loc, value_cols].copy()
+    if not block.isna().any(axis=1).any():
+        return 0
+
+    work = block.copy()
+    work["TAU"] = tau[loc.to_numpy()]
+    work["DOY"] = doy[loc.to_numpy()]
+    if work[value_cols + ["TAU", "DOY"]].notna().all(axis=1).sum() < _MIN_ROWS:
+        return 0
+
+    try:
+        filled = run_mice(work, imp_method=imp_method, config=cfg)
+    except Exception as exc:
+        rep.notes.append(f"L3 PyMICE directed skipped cluster {cluster}: {exc}")
+        return 0
+
+    n_filled = 0
+    for col in value_cols:
+        was = out.loc[loc, col].isna()
+        out.loc[loc, col] = filled[col].to_numpy()
+        n_filled += int((was & out.loc[loc, col].notna()).sum())
+    return n_filled
+
+
 def pymice_directed_daily_fill(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series,
@@ -52,43 +106,20 @@ def pymice_directed_daily_fill(
 
     rep = report or ImputationReport()
     out = dly_var_df.copy()
-    dates = as_yyyymmdd_strings(yyyymmdd)
-    r_cs = clear_sky_series_langleys(dates.tolist(), lat_deg=lat_deg, elev_m=elev_m)
-    so_rad = pd.to_numeric(out.get("SO_RAD"), errors="coerce").to_numpy(dtype=np.float64)
-    tau = compute_tau(so_rad, r_cs)
-    doy = np.array([day_of_year_from_yyyymmdd(d) for d in dates], dtype=np.float64)
-
     value_cols = [c for c in _DAILY_VARS if c in out.columns]
     if not value_cols:
         return out
 
+    tau, doy = _compute_tau_doy_predictors(out, yyyymmdd, lat_deg=lat_deg, elev_m=elev_m)
     cfg = _config_from_any(config)
     n_filled = 0
 
     for cluster in out["CLUSTER"].dropna().unique():
         loc = out.index[out["CLUSTER"] == cluster]
-        block = out.loc[loc, value_cols].copy()
-        need_any = block.isna().any(axis=1)
-        if not need_any.any():
-            continue
-
-        work = block.copy()
-        work["TAU"] = tau[loc.to_numpy()]
-        work["DOY"] = doy[loc.to_numpy()]
-        complete = work[value_cols + ["TAU", "DOY"]].notna().all(axis=1).sum()
-        if complete < _MIN_ROWS:
-            continue
-
-        try:
-            filled = _run_mice_on_frame(work, imp_method=imp_method, config=cfg)
-        except Exception as exc:
-            rep.notes.append(f"L3 PyMICE directed skipped cluster {cluster}: {exc}")
-            continue
-
-        for col in value_cols:
-            was = out.loc[loc, col].isna()
-            out.loc[loc, col] = filled[col].to_numpy()
-            n_filled += int((was & out.loc[loc, col].notna()).sum())
+        n_filled += _fill_cluster_with_pymice(
+            out, loc, value_cols, tau=tau, doy=doy, cluster=cluster,
+            imp_method=imp_method, cfg=cfg, rep=rep, run_mice=_run_mice_on_frame,
+        )
 
     if n_filled:
         if "pymice_directed" not in rep.strategies:

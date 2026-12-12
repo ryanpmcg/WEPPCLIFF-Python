@@ -18,6 +18,41 @@ def _merge_duplicate_times(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(keep_rows).sort_values("DT_1").reset_index(drop=True)
 
 
+def _fit_starts_within_day(
+    new_starts: list[pd.Timestamp],
+    durs,
+    day_start: pd.Timestamp,
+    day_end: pd.Timestamp,
+):
+    """Shift or evenly spread retimed starts so all remain within the calendar day."""
+    import numpy as np
+
+    if new_starts[-1] > day_end:
+        excess = new_starts[-1] - day_end
+        earliest_start = day_start + pd.Timedelta(seconds=60)
+        shift = min(excess, max(pd.Timedelta(0), new_starts[0] - earliest_start))
+        if shift > pd.Timedelta(0):
+            new_starts = [(t - shift).floor("s") for t in new_starts]
+
+    if new_starts[-1] <= day_end:
+        return new_starts, None
+
+    # Total retimed span still exceeds 24 h: distribute evenly across the
+    # day on whole seconds and trim DUR so intervals stay non-overlapping.
+    n = len(new_starts)
+    secs = np.linspace(60, 86399, n, dtype=int)
+    for i in range(1, n):
+        if secs[i] <= secs[i - 1]:
+            secs[i] = min(86399, secs[i - 1] + 1)
+    new_starts = [day_start + pd.Timedelta(seconds=int(s)) for s in secs]
+    trimmed_durs = durs.copy()
+    trimmed_durs[0] = min(trimmed_durs[0], max(1.0 / 60.0, secs[0] / 60.0))
+    for i in range(1, n):
+        gap_min = max(1.0 / 60.0, (secs[i] - secs[i - 1]) / 60.0)
+        trimmed_durs[i] = min(trimmed_durs[i], gap_min)
+    return new_starts, trimmed_durs
+
+
 def _resolve_day_intervals(day_df: pd.DataFrame, *, min_gap_min: float = 0.5) -> pd.DataFrame:
     """Retime breakpoints within a day to remove duration-interval overlap."""
     if len(day_df) <= 1:
@@ -44,29 +79,9 @@ def _resolve_day_intervals(day_df: pd.DataFrame, *, min_gap_min: float = 0.5) ->
             desired = min_next.ceil("s")
         new_starts.append(desired)
 
-    # Keep retimed breakpoints inside the same calendar day (<= 23:59:59).
-    if new_starts[-1] > day_end:
-        excess = new_starts[-1] - day_end
-        earliest_start = day_start + pd.Timedelta(seconds=60)
-        shift = min(excess, max(pd.Timedelta(0), new_starts[0] - earliest_start))
-        if shift > pd.Timedelta(0):
-            new_starts = [(t - shift).floor("s") for t in new_starts]
-
-    if new_starts[-1] > day_end:
-        # Total retimed span still exceeds 24 h: distribute evenly across the
-        # day on whole seconds and trim DUR so intervals stay non-overlapping.
-        n = len(new_starts)
-        secs = np.linspace(60, 86399, n, dtype=int)
-        for i in range(1, n):
-            if secs[i] <= secs[i - 1]:
-                secs[i] = min(86399, secs[i - 1] + 1)
-        new_starts = [day_start + pd.Timedelta(seconds=int(s)) for s in secs]
-        durs = durs.copy()
-        durs[0] = min(durs[0], max(1.0 / 60.0, secs[0] / 60.0))
-        for i in range(1, n):
-            gap_min = max(1.0 / 60.0, (secs[i] - secs[i - 1]) / 60.0)
-            durs[i] = min(durs[i], gap_min)
-        out["DUR"] = durs
+    new_starts, trimmed_durs = _fit_starts_within_day(new_starts, durs, day_start, day_end)
+    if trimmed_durs is not None:
+        out["DUR"] = trimmed_durs
 
     out["DT_1"] = new_starts
     if "HOUR" in out.columns:

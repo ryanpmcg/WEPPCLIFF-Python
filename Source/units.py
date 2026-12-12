@@ -34,25 +34,11 @@ def _vars_to_convert(config: WeppcliffConfig, exceptions: List[str]) -> List[str
     return []
 
 
-def convert_units(
-    data: WeppcliffData,
-    config: WeppcliffConfig,
-) -> WeppcliffData:
-    """Convert English units to metric (R ``convert_units``)."""
-    config.verbose("Converting units...")
-    exceptions: List[str] = config.parse_unit_vars() or []
-    vars_to_convert = _vars_to_convert(config, exceptions)
+def _is_missing_meta(value: object) -> bool:
+    return value is None or (isinstance(value, float) and np.isnan(value))
 
-    meta = data.metadata
-    if meta.get("ELEV") is None or (isinstance(meta["ELEV"], float) and np.isnan(meta["ELEV"])):
-        meta["ELEV"] = "0"
-    if str(meta.get("ELEV")) == "-99999":
-        meta["ELEV"] = "0"
 
-    pcp = data.slot_df(1)
-    alt = data.slot_df(2)
-    daily = data.slot_df(3)
-
+def _apply_unit_conversions(pcp, alt, daily, meta: dict, vars_to_convert: List[str]) -> None:
     for var in vars_to_convert:
         if var == "PRECIP" and "PRECIP" in pcp.columns:
             pcp["PRECIP"] = pcp["PRECIP"] * 25.4
@@ -71,18 +57,34 @@ def convert_units(
         elif var == "ELEV" and meta.get("ELEV") is not None and str(meta["ELEV"]) != "":
             meta["ELEV"] = float(meta["ELEV"]) * 0.3048
 
+
+def _normalize_metadata_defaults(meta: dict) -> None:
+    for key, default in (("STATION", "STATION"), ("LAT", "0"), ("LON", "0"), ("ELEV", "0")):
+        if _is_missing_meta(meta.get(key)):
+            meta[key] = default
+
+
+def convert_units(
+    data: WeppcliffData,
+    config: WeppcliffConfig,
+) -> WeppcliffData:
+    """Convert English units to metric (R ``convert_units``)."""
+    config.verbose("Converting units...")
+    exceptions: List[str] = config.parse_unit_vars() or []
+    vars_to_convert = _vars_to_convert(config, exceptions)
+
+    meta = data.metadata
+    if _is_missing_meta(meta.get("ELEV")) or str(meta.get("ELEV")) == "-99999":
+        meta["ELEV"] = "0"
+
+    pcp = data.slot_df(1)
+    alt = data.slot_df(2)
+    daily = data.slot_df(3)
+    _apply_unit_conversions(pcp, alt, daily, meta, vars_to_convert)
+
     data[1] = pcp
     data[3] = daily
     data[2] = alt
-
-    if meta.get("STATION") is None or (isinstance(meta["STATION"], float) and np.isnan(meta["STATION"])):
-        meta["STATION"] = "STATION"
-    if meta.get("LAT") is None or (isinstance(meta["LAT"], float) and np.isnan(meta["LAT"])):
-        meta["LAT"] = "0"
-    if meta.get("LON") is None or (isinstance(meta["LON"], float) and np.isnan(meta["LON"])):
-        meta["LON"] = "0"
-    if meta.get("ELEV") is None or (isinstance(meta["ELEV"], float) and np.isnan(meta["ELEV"])):
-        meta["ELEV"] = "0"
-
+    _normalize_metadata_defaults(meta)
     data[4] = meta
     return data

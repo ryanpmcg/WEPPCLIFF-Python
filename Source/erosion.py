@@ -40,6 +40,33 @@ def _user_equation(config: WeppcliffConfig) -> Callable:
     )
 
 
+def _single_storm_metric(
+    x: pd.DataFrame,
+) -> tuple[str, float, float, float, float, float, float, float, float]:
+    int_vals = x["INT"].astype(float).values
+    dur_vals = x["DUR"].astype(float).values
+    pcp_vals = x["PRECIP"].astype(float).values
+    cum_vals = x["CUM"].astype(float).values
+
+    dtime = pd.to_datetime(x["DT_1"].iloc[0]).strftime("%Y-%m-%d %H:%M:%S")
+    depth = float(pcp_vals.sum())
+    dur = float(cum_vals.max() - cum_vals.min() + dur_vals[0])
+    pdur = float(dur_vals.sum())
+    ip = float(int_vals.max())
+    itw = float(np.average(int_vals, weights=dur_vals))
+    w = np.where(pcp_vals == 0, np.nan, pcp_vals)
+    idw = float(np.average(int_vals, weights=w)) if np.any(~np.isnan(w)) else 0.0
+
+    bef = x["INT_BEF_30"].max() if "INT_BEF_30" in x.columns else 0.0
+    aft = x["INT_AFT_30"].max() if "INT_AFT_30" in x.columns else 0.0
+    i30 = float(max(bef, aft))
+
+    t_vec = cum_vals - cum_vals.min() + dur_vals[0]
+    tp_idx = int_vals == int_vals.max()
+    tp = float(np.median(t_vec[tp_idx]) / t_vec.max()) if t_vec.max() else 0.0
+    return dtime, depth, dur, pdur, ip, itw, idw, i30, tp
+
+
 def _storm_metrics(storms: List[pd.DataFrame]) -> dict[str, np.ndarray]:
     """Precompute per-storm summary metrics used by all erosion equations."""
     n = len(storms)
@@ -54,28 +81,10 @@ def _storm_metrics(storms: List[pd.DataFrame]) -> dict[str, np.ndarray]:
     tps = np.empty(n, dtype=np.float64)
 
     for idx, x in enumerate(storms):
-        int_vals = x["INT"].astype(float).values
-        dur_vals = x["DUR"].astype(float).values
-        pcp_vals = x["PRECIP"].astype(float).values
-        cum_vals = x["CUM"].astype(float).values
-
-        dtimes[idx] = pd.to_datetime(x["DT_1"].iloc[0]).strftime("%Y-%m-%d %H:%M:%S")
-        depths[idx] = float(pcp_vals.sum())
-        dur = float(cum_vals.max() - cum_vals.min() + dur_vals[0])
-        durs[idx] = dur
-        pdurs[idx] = float(dur_vals.sum())
-        ips[idx] = float(int_vals.max())
-        itws[idx] = float(np.average(int_vals, weights=dur_vals))
-        w = np.where(pcp_vals == 0, np.nan, pcp_vals)
-        idws[idx] = float(np.average(int_vals, weights=w)) if np.any(~np.isnan(w)) else 0.0
-
-        bef = x["INT_BEF_30"].max() if "INT_BEF_30" in x.columns else 0.0
-        aft = x["INT_AFT_30"].max() if "INT_AFT_30" in x.columns else 0.0
-        i30s[idx] = float(max(bef, aft))
-
-        t_vec = cum_vals - cum_vals.min() + dur_vals[0]
-        tp_idx = int_vals == int_vals.max()
-        tps[idx] = float(np.median(t_vec[tp_idx]) / t_vec.max()) if t_vec.max() else 0.0
+        (
+            dtimes[idx], depths[idx], durs[idx], pdurs[idx],
+            ips[idx], itws[idx], idws[idx], i30s[idx], tps[idx],
+        ) = _single_storm_metric(x)
 
     i30_adj = i30s.copy()
     i30_adj[durs < 30] = 2 * depths[durs < 30]
@@ -93,15 +102,11 @@ def _storm_metrics(storms: List[pd.DataFrame]) -> dict[str, np.ndarray]:
     }
 
 
-def calculate_erosion_indices(
-    data: WeppcliffData,
-    storm_list: int,
-    storm_df: int,
+def _append_equation_energies(
+    storms: List[pd.DataFrame],
+    eqn: List[str],
     config: WeppcliffConfig,
-) -> WeppcliffData:
-    config.verbose("Calculating erosion indices...")
-    storms: List[pd.DataFrame] = data[storm_list]
-    eqn = _select_equations(config)
+) -> List[pd.DataFrame]:
     eqn_funcs = dict(EQN_FUNCS)
     if "USER" in eqn or str(config.ee).upper() == "USER":
         eqn_funcs["USER"] = _user_equation(config)
@@ -118,16 +123,45 @@ def calculate_erosion_indices(
             ke = ed * sdf["PRECIP"].astype(float).values
             updated.append(sdf.assign(**{f"{name}_ED": ed, f"{name}_KE": ke}))
         storms = updated
+    return storms
+
+
+def _compute_ke_ei_frames(
+    storms: List[pd.DataFrame],
+    eqn: List[str],
+    i30_arr: np.ndarray,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    ke_cols: dict[str, np.ndarray] = {}
+    ei_cols: dict[str, list] = {}
+    for name in eqn:
+        ke_name = f"{name}_KE"
+        ke_vals = np.array([float(s[ke_name].sum()) for s in storms])
+        ke_cols[ke_name] = ke_vals
+        max_i30 = i30_arr.copy()
+        if name == "AH537":
+            max_i30[max_i30 > 64] = 64
+        ei_cols[f"{name}_EI"] = (max_i30 * ke_vals).tolist()
+    return pd.DataFrame(ke_cols), pd.DataFrame(ei_cols)
+
+
+def calculate_erosion_indices(
+    data: WeppcliffData,
+    storm_list: int,
+    storm_df: int,
+    config: WeppcliffConfig,
+) -> WeppcliffData:
+    config.verbose("Calculating erosion indices...")
+    eqn = _select_equations(config)
+    storms = _append_equation_energies(data[storm_list], eqn, config)
     data[storm_list] = storms
 
     metrics = _storm_metrics(storms)
-    depths_arr = metrics["depths"]
     durs_arr = metrics["durs"]
     i30_arr = metrics["i30s"]
 
     sp = pd.DataFrame({
         "DT": metrics["dtimes"],
-        "DEPTH": depths_arr,
+        "DEPTH": metrics["depths"],
         "DUR": durs_arr,
         "PDUR": metrics["pdurs"],
         "PRATIO": metrics["pdurs"] / np.where(durs_arr == 0, 1, durs_arr),
@@ -139,18 +173,8 @@ def calculate_erosion_indices(
     })
     sp["ANT"] = pd.to_datetime(sp["DT"]).diff().dt.total_seconds() / 60
 
-    ke_cols: dict[str, list] = {}
-    ei_cols: dict[str, list] = {}
-    for name in eqn:
-        ke_name = f"{name}_KE"
-        ke_vals = np.array([float(s[ke_name].sum()) for s in storms])
-        ke_cols[ke_name] = ke_vals
-        max_i30 = i30_arr.copy()
-        if name == "AH537":
-            max_i30[max_i30 > 64] = 64
-        ei_cols[f"{name}_EI"] = (max_i30 * ke_vals).tolist()
-
-    out = pd.concat([sp, pd.DataFrame(ke_cols), pd.DataFrame(ei_cols)], axis=1)
+    ke_df, ei_df = _compute_ke_ei_frames(storms, eqn, i30_arr)
+    out = pd.concat([sp, ke_df, ei_df], axis=1)
     for col in out.columns[1:]:
         out[col] = pd.to_numeric(out[col], errors="coerce")
     data[storm_df] = out

@@ -188,43 +188,46 @@ def _gamma_mean(values: NDArray[np.float64]) -> float:
     return float(shape * scale)
 
 
-def impute_event_occurrence(
-    dly_var_df: pd.DataFrame,
+def _prepare_event_inputs(
+    out: pd.DataFrame,
     yyyymmdd: pd.Series | NDArray[np.str_],
     *,
     lat_deg: float,
     elev_m: float,
-    constraints: PrecipConstraints | None = None,
-    report: ImputationReport | None = None,
-    rng: np.random.Generator | None = None,
-) -> pd.DataFrame:
-    """L4.1/4.2: logistic EVENT imputation with month intercepts; dry months stay 0."""
-    from Source.phigi.report import ImputationReport
-
-    rep = report or ImputationReport()
-    if "L4" not in rep.layers_used:
-        rep.layers_used.append("L4")
-
-    out = dly_var_df.copy()
-    gen = rng or np.random.default_rng(42)
+) -> tuple[
+    NDArray[np.str_],
+    NDArray[np.float64],
+    NDArray[np.int_],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.bool_],
+]:
+    """Extract aligned dates, clusters, months, EVENT, τ, and prev-day wet flags."""
     dates = as_yyyymmdd_strings(yyyymmdd)
     clusters = pd.to_numeric(out["CLUSTER"], errors="coerce").to_numpy(dtype=np.float64)
     months = _months_from_dates(dates)
     event = pd.to_numeric(out["EVENT"], errors="coerce").to_numpy(dtype=np.float64, copy=True)
-
     r_cs = clear_sky_series_langleys(dates.tolist(), lat_deg=lat_deg, elev_m=elev_m)
     so_rad = pd.to_numeric(out.get("SO_RAD"), errors="coerce").to_numpy(dtype=np.float64)
     tau = compute_tau(so_rad, r_cs)
     prev_wet_arr = np.zeros(len(event), dtype=bool)
     prev_wet_arr[1:] = event[:-1] == 1
+    return dates, clusters, months, event, tau, prev_wet_arr
 
-    cons = constraints or compute_precip_constraints(dates, clusters, event)
-    need = ~np.isfinite(event)
+
+def _sample_missing_events(
+    event: NDArray[np.float64],
+    *,
+    need: NDArray[np.bool_],
+    months: NDArray[np.int_],
+    tau: NDArray[np.float64],
+    prev_wet_arr: NDArray[np.bool_],
+    cons: PrecipConstraints,
+    logistic_coeffs: NDArray[np.float64] | None,
+    gen: np.random.Generator,
+) -> int:
+    """Fill missing EVENT indicators in-place via dry constraints and wet probability."""
     n_filled = 0
-    logistic_coeffs = _fit_logistic_wet_coeffs(event, tau, months, prev_wet_arr)
-    if logistic_coeffs is not None and "logistic_event" not in rep.strategies:
-        rep.strategies.append("logistic_event")
-
     for idx in np.where(need)[0]:
         if idx < len(cons.force_dry) and cons.force_dry[idx]:
             event[idx] = 0.0
@@ -245,7 +248,46 @@ def impute_event_occurrence(
             p = _wet_probability(base_rate=base, tau=float(tau[idx]), prev_wet=prev_wet)
         event[idx] = 1.0 if gen.random() < p else 0.0
         n_filled += 1
+    return n_filled
 
+
+def impute_event_occurrence(
+    dly_var_df: pd.DataFrame,
+    yyyymmdd: pd.Series | NDArray[np.str_],
+    *,
+    lat_deg: float,
+    elev_m: float,
+    constraints: PrecipConstraints | None = None,
+    report: ImputationReport | None = None,
+    rng: np.random.Generator | None = None,
+) -> pd.DataFrame:
+    """L4.1/4.2: logistic EVENT imputation with month intercepts; dry months stay 0."""
+    from Source.phigi.report import ImputationReport
+
+    rep = report or ImputationReport()
+    if "L4" not in rep.layers_used:
+        rep.layers_used.append("L4")
+
+    out = dly_var_df.copy()
+    gen = rng or np.random.default_rng(42)
+    dates, clusters, months, event, tau, prev_wet_arr = _prepare_event_inputs(
+        out, yyyymmdd, lat_deg=lat_deg, elev_m=elev_m
+    )
+    cons = constraints or compute_precip_constraints(dates, clusters, event)
+    logistic_coeffs = _fit_logistic_wet_coeffs(event, tau, months, prev_wet_arr)
+    if logistic_coeffs is not None and "logistic_event" not in rep.strategies:
+        rep.strategies.append("logistic_event")
+
+    n_filled = _sample_missing_events(
+        event,
+        need=~np.isfinite(event),
+        months=months,
+        tau=tau,
+        prev_wet_arr=prev_wet_arr,
+        cons=cons,
+        logistic_coeffs=logistic_coeffs,
+        gen=gen,
+    )
     out["EVENT"] = event
     rep.n_event_imputed += n_filled
     if n_filled and "hurdle_event" not in rep.strategies:
@@ -315,6 +357,65 @@ def _cluster_donor_stat(
     return float(np.median(subset) if use_median else np.mean(subset))
 
 
+def _fill_wet_precip_value(
+    orig: NDArray[np.float64],
+    clusters: NDArray[np.float64],
+    seasons: NDArray[np.int_],
+    *,
+    idx: int,
+) -> float:
+    """Estimate positive wet-day PRECIP from cluster×season or season donors."""
+    season = int(seasons[idx])
+    loc = np.isfinite(orig) & (clusters == clusters[idx]) & (seasons == season) & (orig > 0)
+    if int(loc.sum()) < _MIN_DONORS:
+        loc = np.isfinite(orig) & (seasons == season) & (orig > 0)
+    if not loc.any():
+        return float("nan")
+    fill = _lognormal_mean(orig[loc])
+    if not np.isfinite(fill):
+        fill = _gamma_mean(orig[loc])
+    return max(fill, 0.01) if np.isfinite(fill) else float("nan")
+
+
+def _impute_wet_column(
+    out: pd.DataFrame,
+    col: str,
+    *,
+    clusters: NDArray[np.float64],
+    seasons: NDArray[np.int_],
+    positive: bool,
+    median: bool,
+    rep: ImputationReport,
+) -> int:
+    """Impute missing entries of one wet-event column (PRECIP, BPS, or ELEN)."""
+    orig = pd.to_numeric(out[col], errors="coerce").to_numpy(dtype=np.float64, copy=True)
+    vals = orig.copy()
+    need = ~np.isfinite(orig)
+    if col == "BPS":
+        need |= orig <= 0
+    n_filled = 0
+    for idx in np.where(need)[0]:
+        if col == "PRECIP":
+            fill = _fill_wet_precip_value(orig, clusters, seasons, idx=int(idx))
+        else:
+            fill = _cluster_donor_stat(
+                orig,
+                clusters,
+                seasons,
+                cid=clusters[idx],
+                season=int(seasons[idx]),
+                positive_only=positive,
+                use_median=median,
+            )
+        if not np.isfinite(fill):
+            fill = 1.0 if col in ("BPS", "ELEN") else 0.1
+            rep.mark_low_confidence(f"L4 default fallback for {col}")
+        vals[idx] = fill
+        n_filled += 1
+    out[col] = vals
+    return n_filled
+
+
 def impute_wet_event_characteristics(
     dly_eve_df: pd.DataFrame,
     *,
@@ -348,42 +449,9 @@ def impute_wet_event_characteristics(
     ):
         if col not in out.columns:
             continue
-        orig = pd.to_numeric(out[col], errors="coerce").to_numpy(dtype=np.float64, copy=True)
-        vals = orig.copy()
-        need = ~np.isfinite(orig)
-        if col == "BPS":
-            need |= orig <= 0
-        for idx in np.where(need)[0]:
-            if col == "PRECIP":
-                loc = (
-                    np.isfinite(orig)
-                    & (clusters == clusters[idx])
-                    & (seasons == int(seasons[idx]))
-                    & (orig > 0)
-                )
-                if int(loc.sum()) < _MIN_DONORS:
-                    loc = np.isfinite(orig) & (seasons == int(seasons[idx])) & (orig > 0)
-                fill = _lognormal_mean(orig[loc]) if loc.any() else float("nan")
-                if not np.isfinite(fill):
-                    fill = _gamma_mean(orig[loc]) if loc.any() else float("nan")
-            else:
-                fill = _cluster_donor_stat(
-                    orig,
-                    clusters,
-                    seasons,
-                    cid=clusters[idx],
-                    season=int(seasons[idx]),
-                    positive_only=positive,
-                    use_median=median,
-                )
-            if col == "PRECIP" and np.isfinite(fill):
-                fill = max(fill, 0.01)
-            if not np.isfinite(fill):
-                fill = 1.0 if col in ("BPS", "ELEN") else 0.1
-                rep.mark_low_confidence(f"L4 default fallback for {col}")
-            vals[idx] = fill
-            n_filled += 1
-        out[col] = vals
+        n_filled += _impute_wet_column(
+            out, col, clusters=clusters, seasons=seasons, positive=positive, median=median, rep=rep
+        )
 
     rep.n_wet_event_imputed += n_filled
     if n_filled and "hurdle_wet_amount" not in rep.strategies:

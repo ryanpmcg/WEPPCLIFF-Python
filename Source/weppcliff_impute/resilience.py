@@ -63,80 +63,52 @@ def _pool_adjacent_cluster(
     return out
 
 
-def resilient_impute_by_cluster(
-    fil_df: pd.DataFrame,
+def _try_unified_multilevel(
+    work: pd.DataFrame,
+    value_cols: list[str],
+    *,
     imp_method: str,
     config: ImputeConfig,
-    *,
-    prior_store: KoppenPriorStore | None = None,
-    granularity: str = "seasonal",
-    date_index: pd.Index | None = None,
-    dates_yyyymmdd: list[str] | None = None,
-    report: ImputationReport | None = None,
-) -> tuple[pd.DataFrame, ImputationReport]:
-    """
-    Impute with fallback chain:
-
-    local FCS → adjacent-cluster pool → 2l.norm → Köppen prior → mean fill.
-    """
-    fil_df = coerce_numeric_impute_frame(fil_df)
-    rep = report or ImputationReport(
-        granularity=granularity,
-        koppen_zone=config.kg,
-        nonstationary=str(config.ns).upper() == "T",
-    )
-    value_cols = _numeric_value_cols(
-        fil_df,
-        [
-            c
-            for c in fil_df.columns
-            if c not in ("CLUSTER", "_YEAR_BLOCK_", "YYYYMMDD", "YYYYMM", "DT_1", "COUNT")
-        ],
-    )
-    n_min = max(30, 5 * len(value_cols))
-    profile = classify_missingness(fil_df, value_cols, n_min=n_min)
-    rep.missingness = profile
-
-    store = prior_store or load_default_priors()
-    zone = store.resolve_zone(config.kg, config.lat, config.lon)
-    rep.koppen_zone = zone
-
-    before = fil_df.copy()
-    out = fil_df.copy()
-
-    work = out
-    if str(config.ns).upper() == "T" and date_index is not None:
-        work = attach_year_block(out, date_index, dates_yyyymmdd)
-
-    mice_cols = list(value_cols)
-    if "_YEAR_BLOCK_" in work.columns:
-        mice_cols = [*value_cols, "_YEAR_BLOCK_"]
-
-    use_jomo = str(config.jm).upper() == "T"
-
-    if _needs_unified_2l(work, value_cols, len(value_cols)):
-        if use_jomo:
-            rep.strategies.append("jomo_unified")
-            try:
-                result = _run_jomo_block(work, value_cols, imp_method=imp_method, config=config)
-                if not result[value_cols].isna().any().any():
-                    rep.n_imputed_cells += _count_imputed(before, result, value_cols)
-                    return result, rep
-                work = result
-                rep.strategies.append("jomo_partial")
-            except Exception:
-                rep.strategies.append("jomo_failed")
-        rep.strategies.append("2l.norm_unified")
+    use_jomo: bool,
+    rep: ImputationReport,
+) -> tuple[pd.DataFrame, bool]:
+    """Attempt unified JOMO/2l.norm imputation; return (frame, fully_imputed)."""
+    if use_jomo:
+        rep.strategies.append("jomo_unified")
         try:
-            result = _run_2l_norm(work, value_cols, imp_method=imp_method, config=config)
+            result = _run_jomo_block(work, value_cols, imp_method=imp_method, config=config)
             if not result[value_cols].isna().any().any():
-                rep.n_imputed_cells += _count_imputed(before, result, value_cols)
-                return result, rep
+                return result, True
             work = result
-            rep.strategies.append("2l.norm_partial")
+            rep.strategies.append("jomo_partial")
         except Exception:
-            rep.strategies.append("2l.norm_failed")
+            rep.strategies.append("jomo_failed")
 
+    rep.strategies.append("2l.norm_unified")
+    try:
+        result = _run_2l_norm(work, value_cols, imp_method=imp_method, config=config)
+        if not result[value_cols].isna().any().any():
+            return result, True
+        work = result
+        rep.strategies.append("2l.norm_partial")
+    except Exception:
+        rep.strategies.append("2l.norm_failed")
+    return work, False
+
+
+def _impute_clusters_locally(
+    work: pd.DataFrame,
+    value_cols: list[str],
+    mice_cols: list[str],
+    *,
+    imp_method: str,
+    config: ImputeConfig,
+    granularity: str,
+    n_min: int,
+    profile,
+    use_jomo: bool,
+    rep: ImputationReport,
+) -> pd.DataFrame:
     for cluster in work["CLUSTER"].dropna().unique():
         locs = work.index[work["CLUSTER"] == cluster]
         tmp = work.loc[locs, mice_cols].copy()
@@ -173,7 +145,21 @@ def resilient_impute_by_cluster(
             work.loc[locs, value_cols] = filled[value_cols].to_numpy()
         except Exception:
             rep.strategies.append(f"jomo_failed_c{cid}" if use_jomo else f"fcs_failed_c{cid}")
+    return work
 
+
+def _apply_prior_and_mean_fallback(
+    work: pd.DataFrame,
+    value_cols: list[str],
+    *,
+    store: KoppenPriorStore,
+    zone: str,
+    config: ImputeConfig,
+    granularity: str,
+    n_min: int,
+    profile,
+    rep: ImputationReport,
+) -> pd.DataFrame:
     if profile.recommend_prior() or work[value_cols].isna().any().any():
         w = 1.0 - prior_weight(
             int(work[value_cols].notna().all(axis=1).sum()),
@@ -197,6 +183,82 @@ def resilient_impute_by_cluster(
     if work[value_cols].isna().any().any():
         rep.strategies.append("mean_fallback")
         work = _mean_fill(work, value_cols, work["CLUSTER"])
+    return work
 
+
+def _prepare_resilience_context(
+    fil_df: pd.DataFrame,
+    config: ImputeConfig,
+    *,
+    prior_store: KoppenPriorStore | None,
+    granularity: str,
+    date_index: pd.Index | None,
+    dates_yyyymmdd: list[str] | None,
+    report: ImputationReport | None,
+):
+    fil_df = coerce_numeric_impute_frame(fil_df)
+    rep = report or ImputationReport(
+        granularity=granularity,
+        koppen_zone=config.kg,
+        nonstationary=str(config.ns).upper() == "T",
+    )
+    skip_cols = ("CLUSTER", "_YEAR_BLOCK_", "YYYYMMDD", "YYYYMM", "DT_1", "COUNT")
+    value_cols = _numeric_value_cols(fil_df, [c for c in fil_df.columns if c not in skip_cols])
+    n_min = max(30, 5 * len(value_cols))
+    profile = classify_missingness(fil_df, value_cols, n_min=n_min)
+    rep.missingness = profile
+
+    store = prior_store or load_default_priors()
+    zone = store.resolve_zone(config.kg, config.lat, config.lon)
+    rep.koppen_zone = zone
+
+    before = fil_df.copy()
+    work = fil_df.copy()
+    if str(config.ns).upper() == "T" and date_index is not None:
+        work = attach_year_block(work, date_index, dates_yyyymmdd)
+    mice_cols = [*value_cols, "_YEAR_BLOCK_"] if "_YEAR_BLOCK_" in work.columns else list(value_cols)
+    return rep, value_cols, mice_cols, n_min, profile, store, zone, before, work
+
+
+def resilient_impute_by_cluster(
+    fil_df: pd.DataFrame,
+    imp_method: str,
+    config: ImputeConfig,
+    *,
+    prior_store: KoppenPriorStore | None = None,
+    granularity: str = "seasonal",
+    date_index: pd.Index | None = None,
+    dates_yyyymmdd: list[str] | None = None,
+    report: ImputationReport | None = None,
+) -> tuple[pd.DataFrame, ImputationReport]:
+    """
+    Impute with fallback chain:
+
+    local FCS → adjacent-cluster pool → 2l.norm → Köppen prior → mean fill.
+    """
+    rep, value_cols, mice_cols, n_min, profile, store, zone, before, work = (
+        _prepare_resilience_context(
+            fil_df, config, prior_store=prior_store, granularity=granularity,
+            date_index=date_index, dates_yyyymmdd=dates_yyyymmdd, report=report,
+        )
+    )
+    use_jomo = str(config.jm).upper() == "T"
+
+    if _needs_unified_2l(work, value_cols, len(value_cols)):
+        work, done = _try_unified_multilevel(
+            work, value_cols, imp_method=imp_method, config=config, use_jomo=use_jomo, rep=rep
+        )
+        if done:
+            rep.n_imputed_cells += _count_imputed(before, work, value_cols)
+            return work, rep
+
+    work = _impute_clusters_locally(
+        work, value_cols, mice_cols, imp_method=imp_method, config=config,
+        granularity=granularity, n_min=n_min, profile=profile, use_jomo=use_jomo, rep=rep,
+    )
+    work = _apply_prior_and_mean_fallback(
+        work, value_cols, store=store, zone=zone, config=config,
+        granularity=granularity, n_min=n_min, profile=profile, rep=rep,
+    )
     rep.n_imputed_cells += _count_imputed(before, work, value_cols)
     return work, rep

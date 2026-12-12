@@ -116,12 +116,7 @@ def _find_body_start(lines: Sequence[str]) -> tuple[int, bool]:
     raise SystemExit("The CLIGEN input file does not contain a recognizable daily header row.")
 
 
-def parse_cligen_text(text: str) -> CligenInput:
-    """Parse a CLIGEN .cli file into structured header and daily records."""
-    lines = text.splitlines()
-    if len(lines) < 14:
-        raise SystemExit("The CLIGEN input file is too short to contain a valid header.")
-
+def _parse_cligen_header(lines: Sequence[str]) -> CligenHeader:
     cv = lines[0].strip()
     mode_parts = lines[1].split()
     sm = int(mode_parts[0])
@@ -140,12 +135,7 @@ def parse_cligen_text(text: str) -> CligenInput:
     b_yr = int(meta_parts[4])
     yrs_sim = int(meta_parts[5])
 
-    monthly_max = _parse_monthly_values(lines[6])
-    monthly_min = _parse_monthly_values(lines[8])
-    monthly_rad = _parse_monthly_values(lines[10])
-    monthly_precip = _parse_monthly_values(lines[12])
-
-    header = CligenHeader(
+    return CligenHeader(
         cv=cv,
         sm=sm,
         bf=bf,
@@ -157,12 +147,20 @@ def parse_cligen_text(text: str) -> CligenInput:
         obs_yrs=obs_yrs,
         b_yr=b_yr,
         yrs_sim=yrs_sim,
-        monthly_max_temp=monthly_max,
-        monthly_min_temp=monthly_min,
-        monthly_rad=monthly_rad,
-        monthly_precip=monthly_precip,
+        monthly_max_temp=_parse_monthly_values(lines[6]),
+        monthly_min_temp=_parse_monthly_values(lines[8]),
+        monthly_rad=_parse_monthly_values(lines[10]),
+        monthly_precip=_parse_monthly_values(lines[12]),
     )
 
+
+def parse_cligen_text(text: str) -> CligenInput:
+    """Parse a CLIGEN .cli file into structured header and daily records."""
+    lines = text.splitlines()
+    if len(lines) < 14:
+        raise SystemExit("The CLIGEN input file is too short to contain a valid header.")
+
+    header = _parse_cligen_header(lines)
     body_start, is_breakpoint = _find_body_start(lines)
     days = _parse_body_lines(lines[body_start + 2 :], is_breakpoint=is_breakpoint)
     for day in days:
@@ -171,6 +169,57 @@ def parse_cligen_text(text: str) -> CligenInput:
         raise SystemExit("The CLIGEN input file does not contain any daily data rows.")
 
     return CligenInput(header=header, days=days, is_breakpoint=is_breakpoint)
+
+
+def _parse_breakpoint_day(
+    m: re.Match[str],
+    lines: Sequence[str],
+    start: int,
+    daily_re: re.Pattern[str],
+) -> tuple[CligenDayRecord, int]:
+    day = CligenDayRecord(
+        day=int(m.group(1)),
+        month=int(m.group(2)),
+        year=int(m.group(3)),
+        breaks_declared=int(m.group(4)),
+        tmax=_parse_float(m.group(5)),
+        tmin=_parse_float(m.group(6)),
+        rad=_parse_float(m.group(7)),
+        wvel=_parse_float(m.group(8)),
+        wdir=_parse_float(m.group(9)),
+        tdew=_parse_float(m.group(10)),
+    )
+    i = start + 1
+    while i < len(lines):
+        bm = BP_LINE_RE.match(lines[i])
+        if bm:
+            day.breakpoints.append(
+                Breakpoint(time_h=float(bm.group(1)), depth_mm=float(bm.group(2)))
+            )
+            i += 1
+            continue
+        if daily_re.match(lines[i]):
+            break
+        i += 1
+    return day, i
+
+
+def _parse_daily_day(m: re.Match[str]) -> CligenDayRecord:
+    return CligenDayRecord(
+        day=int(m.group(1)),
+        month=int(m.group(2)),
+        year=int(m.group(3)),
+        prcp=_parse_float(m.group(4)),
+        dur_h=_parse_float(m.group(5)),
+        tp=_parse_float(m.group(6)),
+        ip=_parse_float(m.group(7)),
+        tmax=_parse_float(m.group(8)),
+        tmin=_parse_float(m.group(9)),
+        rad=_parse_float(m.group(10)),
+        wvel=_parse_float(m.group(11)),
+        wdir=_parse_float(m.group(12)),
+        tdew=_parse_float(m.group(13)),
+    )
 
 
 def _parse_body_lines(lines: Sequence[str], *, is_breakpoint: bool) -> list[CligenDayRecord]:
@@ -183,50 +232,11 @@ def _parse_body_lines(lines: Sequence[str], *, is_breakpoint: bool) -> list[Clig
         if not m:
             i += 1
             continue
-
         if is_breakpoint:
-            day = CligenDayRecord(
-                day=int(m.group(1)),
-                month=int(m.group(2)),
-                year=int(m.group(3)),
-                breaks_declared=int(m.group(4)),
-                tmax=_parse_float(m.group(5)),
-                tmin=_parse_float(m.group(6)),
-                rad=_parse_float(m.group(7)),
-                wvel=_parse_float(m.group(8)),
-                wdir=_parse_float(m.group(9)),
-                tdew=_parse_float(m.group(10)),
-            )
-            i += 1
-            while i < len(lines):
-                bm = BP_LINE_RE.match(lines[i])
-                if bm:
-                    day.breakpoints.append(
-                        Breakpoint(time_h=float(bm.group(1)), depth_mm=float(bm.group(2)))
-                    )
-                    i += 1
-                    continue
-                if daily_re.match(lines[i]):
-                    break
-                i += 1
+            day, i = _parse_breakpoint_day(m, lines, i, daily_re)
         else:
-            day = CligenDayRecord(
-                day=int(m.group(1)),
-                month=int(m.group(2)),
-                year=int(m.group(3)),
-                prcp=_parse_float(m.group(4)),
-                dur_h=_parse_float(m.group(5)),
-                tp=_parse_float(m.group(6)),
-                ip=_parse_float(m.group(7)),
-                tmax=_parse_float(m.group(8)),
-                tmin=_parse_float(m.group(9)),
-                rad=_parse_float(m.group(10)),
-                wvel=_parse_float(m.group(11)),
-                wdir=_parse_float(m.group(12)),
-                tdew=_parse_float(m.group(13)),
-            )
+            day = _parse_daily_day(m)
             i += 1
-
         days.append(day)
 
     return days
@@ -333,35 +343,38 @@ def _daily_weather_row(day: CligenDayRecord) -> dict[str, object]:
     }
 
 
-def cligen_to_input_frame(
-    cligen: CligenInput,
-    config: "WeppcliffConfig",
-) -> pd.DataFrame:
-    """Convert parsed CLIGEN content into a WEPPCLIFF input dataframe."""
-    trust = parse_cli_trust_groups(getattr(config, "ctr", None), default_all=True)
-    overwrite = parse_cli_trust_groups(getattr(config, "cow", None), default_all=False)
+def _day_storm_rows(
+    day: CligenDayRecord,
+    *,
+    is_breakpoint: bool,
+    trust: set[str],
+    overwrite: set[str],
+) -> list[tuple[str, float]]:
+    if is_breakpoint:
+        if group_is_trusted("bps", trust, overwrite) and group_is_trusted("storm", trust, overwrite):
+            return _breakpoints_to_rows(day)
+        if group_is_trusted("precip", trust, overwrite):
+            total = day.breakpoints[-1].depth_mm if day.breakpoints else 0.0
+            return [(_hours_to_datetime(day.year, day.month, day.day, 12.0), total)] if total > 0 else []
+        return []
+    if group_is_trusted("storm", trust, overwrite) or group_is_trusted("precip", trust, overwrite):
+        return _daily_event_to_rows(day)
+    return []
 
+
+def _collect_cligen_rows(
+    cligen: CligenInput,
+    trust: set[str],
+    overwrite: set[str],
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     precip_rows: list[dict[str, object]] = []
     daily_by_ymd: dict[str, dict[str, object]] = {}
 
     for day in cligen.days:
         daily_by_ymd[day.ymd] = _daily_weather_row(day)
-        if cligen.is_breakpoint:
-            if group_is_trusted("bps", trust, overwrite) and group_is_trusted("storm", trust, overwrite):
-                storm_rows = _breakpoints_to_rows(day)
-            elif group_is_trusted("precip", trust, overwrite):
-                total = day.breakpoints[-1].depth_mm if day.breakpoints else 0.0
-                storm_rows = [
-                    (_hours_to_datetime(day.year, day.month, day.day, 12.0), total),
-                ] if total > 0 else []
-            else:
-                storm_rows = []
-        else:
-            if group_is_trusted("storm", trust, overwrite) or group_is_trusted("precip", trust, overwrite):
-                storm_rows = _daily_event_to_rows(day)
-            else:
-                storm_rows = []
-
+        storm_rows = _day_storm_rows(
+            day, is_breakpoint=cligen.is_breakpoint, trust=trust, overwrite=overwrite
+        )
         if storm_rows:
             for dt_1, amount in storm_rows:
                 precip_rows.append({"DT_1": dt_1, "PRECIP": amount, "YYYYMMDD": day.ymd})
@@ -377,8 +390,15 @@ def cligen_to_input_frame(
         precip_df["PRECIP"] = np.nan
     if not group_is_trusted("storm", trust, overwrite):
         precip_df["DT_1"] = np.nan
+    return precip_df, pd.DataFrame(daily_by_ymd.values())
 
-    weather_df = pd.DataFrame(daily_by_ymd.values())
+
+def _merge_daily_weather(
+    precip_df: pd.DataFrame,
+    weather_df: pd.DataFrame,
+    trust: set[str],
+    overwrite: set[str],
+) -> pd.DataFrame:
     if not weather_df.empty:
         precip_df = precip_df.merge(
             weather_df,
@@ -395,9 +415,17 @@ def cligen_to_input_frame(
     if not group_is_trusted("daily", trust, overwrite):
         for col in weather_cols:
             precip_df[col] = np.nan
+    return precip_df
 
-    header = cligen.header
-    meta = {
+
+def _apply_header_metadata(
+    precip_df: pd.DataFrame,
+    header: CligenHeader,
+    config: "WeppcliffConfig",
+    trust: set[str],
+    overwrite: set[str],
+) -> pd.DataFrame:
+    meta: dict[str, object] = {
         "STATION": header.station,
         "LAT": header.lat,
         "LON": header.lon,
@@ -422,6 +450,20 @@ def cligen_to_input_frame(
 
     for key, value in meta.items():
         precip_df[key] = value
+    return precip_df
+
+
+def cligen_to_input_frame(
+    cligen: CligenInput,
+    config: "WeppcliffConfig",
+) -> pd.DataFrame:
+    """Convert parsed CLIGEN content into a WEPPCLIFF input dataframe."""
+    trust = parse_cli_trust_groups(getattr(config, "ctr", None), default_all=True)
+    overwrite = parse_cli_trust_groups(getattr(config, "cow", None), default_all=False)
+
+    precip_df, weather_df = _collect_cligen_rows(cligen, trust, overwrite)
+    precip_df = _merge_daily_weather(precip_df, weather_df, trust, overwrite)
+    precip_df = _apply_header_metadata(precip_df, cligen.header, config, trust, overwrite)
 
     precip_df = precip_df.drop(columns=["YYYYMMDD"])
     ordered = [

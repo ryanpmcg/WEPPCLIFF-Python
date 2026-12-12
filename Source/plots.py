@@ -204,6 +204,64 @@ def _plot_timeseries(
         ax.plot(dt_parsed, vec, color=color, linewidth=lw, label=label)
 
 
+def _create_input_timeseries_plot(
+    outdir: Path,
+    var_nm: str,
+    pty_nm: str,
+    var_u: str,
+    vec: np.ndarray,
+    dt,
+    vqc,
+    dqc,
+    stat_nm: str,
+    plot_type: str,
+    do_qc: bool,
+) -> None:
+    if np.nansum(np.isfinite(vec)) <= 0:
+        return
+    fig, ax, fonts = _new_figure(_TS_FIGSIZE)
+    _plot_timeseries(ax, dt, vec, plot_type, color="black", label="Original")
+    if vqc is not None and do_qc and np.isfinite(vqc).any():
+        _plot_timeseries(ax, dqc, vqc, plot_type, color="red", label="Quality-Checked")
+    _style_axes(
+        ax, fonts, title=f"Input {pty_nm} Time Series", xlabel="Datetime", ylabel=f"{pty_nm} ({var_u})"
+    )
+    handles, labels = ax.get_legend_handles_labels()
+    if var_nm == "PRECIP":
+        stats = _observation_interval_stats_minutes(dt)
+        if stats:
+            for handle, label in _interval_legend_entries(stats):
+                handles.append(handle)
+                labels.append(label)
+    if handles:
+        ax.legend(handles, labels, loc="upper right", fontsize=fonts["legend"])
+    _save_figure(fig, outdir / _plot_filename(stat_nm, pty_nm, "Input", "Time Series"))
+
+
+def _create_input_histogram_plot(
+    outdir: Path,
+    pty_nm: str,
+    var_u: str,
+    hist_vec: np.ndarray,
+    hist_vqc,
+    stat_nm: str,
+    do_qc: bool,
+) -> None:
+    ul, ll = np.nanmax(hist_vec), np.nanmin(hist_vec)
+    bins = np.linspace(ll, ul, 101)
+    fig, ax, fonts = _new_figure(_HIST_FIGSIZE)
+    if hist_vqc is not None and do_qc and len(hist_vqc):
+        ax.hist(hist_vqc, bins=bins, density=True, color="red", alpha=0.5, label="Quality-Checked")
+        ax.hist(hist_vec, bins=bins, density=True, histtype="bar", fill=False, edgecolor="black", label="Original")
+    else:
+        ax.hist(hist_vec, bins=bins, density=True, histtype="bar", fill=False, edgecolor="black", label="Original")
+    _style_axes(
+        ax, fonts, title=f"Input {pty_nm} Histogram", xlabel=f"{pty_nm} ({var_u})", ylabel="Density"
+    )
+    ax.legend(loc="upper right", fontsize=fonts["legend"])
+    _save_figure(fig, outdir / _plot_filename(stat_nm, pty_nm, "Input", "Histogram"))
+
+
 def create_input_plots(var_nm, pty_nm, var_u, var_vec, dt_vec, var_qc, dt_qc, stat_nm, plot_type):
     config = get_config()
     outdir = _plot_path(config.p, "Input", _path_label(pty_nm))
@@ -217,52 +275,14 @@ def create_input_plots(var_nm, pty_nm, var_u, var_vec, dt_vec, var_qc, dt_qc, st
         vqc = np.asarray(var_qc, dtype=float)
         dqc = pd.to_datetime(dt_qc, errors="coerce")
 
-    if np.nansum(np.isfinite(vec)) > 0:
-        fig, ax, fonts = _new_figure(_TS_FIGSIZE)
-        _plot_timeseries(ax, dt, vec, plot_type, color="black", label="Original")
-        if vqc is not None and config.do_qc and np.isfinite(vqc).any():
-            _plot_timeseries(ax, dqc, vqc, plot_type, color="red", label="Quality-Checked")
-        _style_axes(
-            ax,
-            fonts,
-            title=f"Input {pty_nm} Time Series",
-            xlabel="Datetime",
-            ylabel=f"{pty_nm} ({var_u})",
-        )
-        handles, labels = ax.get_legend_handles_labels()
-        if var_nm == "PRECIP":
-            stats = _observation_interval_stats_minutes(dt)
-            if stats:
-                for handle, label in _interval_legend_entries(stats):
-                    handles.append(handle)
-                    labels.append(label)
-        if handles:
-            ax.legend(handles, labels, loc="upper right", fontsize=fonts["legend"])
-        _save_figure(fig, outdir / _plot_filename(stat_nm, pty_nm, "Input", "Time Series"))
+    _create_input_timeseries_plot(
+        outdir, var_nm, pty_nm, var_u, vec, dt, vqc, dqc, stat_nm, plot_type, config.do_qc
+    )
 
     hist_vec = vec[_finite_mask(dt, vec)]
-    hist_vqc = None
-    if vqc is not None and dqc is not None:
-        hist_vqc = vqc[_finite_mask(dqc, vqc)]
-
+    hist_vqc = vqc[_finite_mask(dqc, vqc)] if vqc is not None and dqc is not None else None
     if len(hist_vec) > 0 and int(config.sm) == 1:
-        ul, ll = np.nanmax(hist_vec), np.nanmin(hist_vec)
-        bins = np.linspace(ll, ul, 101)
-        fig, ax, fonts = _new_figure(_HIST_FIGSIZE)
-        if hist_vqc is not None and config.do_qc and len(hist_vqc):
-            ax.hist(hist_vqc, bins=bins, density=True, color="red", alpha=0.5, label="Quality-Checked")
-            ax.hist(hist_vec, bins=bins, density=True, histtype="bar", fill=False, edgecolor="black", label="Original")
-        else:
-            ax.hist(hist_vec, bins=bins, density=True, histtype="bar", fill=False, edgecolor="black", label="Original")
-        _style_axes(
-            ax,
-            fonts,
-            title=f"Input {pty_nm} Histogram",
-            xlabel=f"{pty_nm} ({var_u})",
-            ylabel="Density",
-        )
-        ax.legend(loc="upper right", fontsize=fonts["legend"])
-        _save_figure(fig, outdir / _plot_filename(stat_nm, pty_nm, "Input", "Histogram"))
+        _create_input_histogram_plot(outdir, pty_nm, var_u, hist_vec, hist_vqc, stat_nm, config.do_qc)
 
 
 def _period_bar_plot(
@@ -491,22 +511,13 @@ def _run_plot_step(
             print(f"{LR}Plot step {name}{detail} failed: {exc}", end="")
 
 
-def graph_data(data: WeppcliffData) -> None:
-    config = get_config()
-    if config.do_verb:
-        print(LR, "Plotting data...", end="")
-    for sub in ("Input", "Output", "Other"):
-        create_directory(_plot_path(config.p, sub))
-
+def _plot_input_variables(data: WeppcliffData, config, stat_nm: str) -> None:
     var_nm = ["PRECIP", "AIR_TEMP", "REL_HUM", "MIN_TEMP", "MAX_TEMP", "SO_RAD", "W_VEL", "W_DIR", "DP_TEMP"]
     pretty_nm = [_title_label(v) for v in var_nm]
     var_u = ["mm", "C", "%", "C", "C", "Langleys/Day", "m/s", "Degrees from North (CW)", "C"]
     og_l = [1, 2, 2, 3, 3, 3, 3, 3, 3]
     qc_l = [5, 6, 6, 7, 7, 7, 7, 7, 7]
     plot_type = ["h", "l", "l", "l", "l", "l", "l", "l", "l"]
-    stat_nm = config.fn
-    if str(stat_nm).upper() == "STATION":
-        stat_nm = data.metadata.get("STATION", "station")
 
     for j in range(len(var_nm)):
         og_df = data.slot_df(og_l[j])
@@ -531,37 +542,49 @@ def graph_data(data: WeppcliffData) -> None:
             var_nm=var_nm[j],
         )
 
-    if int(config.sm) == 1:
-        out_vars = [
-            "PRECIP", "BPS", "ELEN", "AIR_TEMP", "REL_HUM", "MIN_TEMP", "MAX_TEMP",
-            "SO_RAD", "W_VEL", "W_DIR", "DP_TEMP",
-        ]
-        out_pretty = [_title_label(v) for v in out_vars]
-        out_units = ["mm", "#", "#", "C", "%", "C", "C", "Langleys/Day", "m/s", "Degrees from North (CW)", "C"]
-        out_plot_type = ["h", "h", "h", "l", "l", "l", "l", "l", "l", "l", "l"]
 
-        for j in range(len(out_vars)):
-            var = out_vars[j]
-            for _kind, plot_fn, og_slot, gf_slot in _OUTPUT_PLOT_REGISTRY:
-                _run_plot_step(
-                    plot_fn,
-                    data, og_slot, gf_slot, var, out_pretty[j], out_units[j], stat_nm,
-                    step_name=plot_fn.__name__,
-                    skip_reason=_plot_skip_reason(data, og_slot, var),
-                    var_nm=var,
-                )
+def _plot_output_variables(data: WeppcliffData, config, stat_nm: str) -> None:
+    out_vars = [
+        "PRECIP", "BPS", "ELEN", "AIR_TEMP", "REL_HUM", "MIN_TEMP", "MAX_TEMP",
+        "SO_RAD", "W_VEL", "W_DIR", "DP_TEMP",
+    ]
+    out_pretty = [_title_label(v) for v in out_vars]
+    out_units = ["mm", "#", "#", "C", "%", "C", "C", "Langleys/Day", "m/s", "Degrees from North (CW)", "C"]
+    out_plot_type = ["h", "h", "h", "l", "l", "l", "l", "l", "l", "l", "l"]
+
+    for j, var in enumerate(out_vars):
+        for _kind, plot_fn, og_slot, gf_slot in _OUTPUT_PLOT_REGISTRY:
             _run_plot_step(
-                daily_plots,
-                data, 10, 18, var, out_pretty[j], out_units[j], stat_nm, out_plot_type[j],
-                step_name="daily_plots",
-                skip_reason=_plot_skip_reason(data, 10, var),
+                plot_fn,
+                data, og_slot, gf_slot, var, out_pretty[j], out_units[j], stat_nm,
+                step_name=plot_fn.__name__,
+                skip_reason=_plot_skip_reason(data, og_slot, var),
                 var_nm=var,
             )
+        _run_plot_step(
+            daily_plots,
+            data, 10, 18, var, out_pretty[j], out_units[j], stat_nm, out_plot_type[j],
+            step_name="daily_plots",
+            skip_reason=_plot_skip_reason(data, 10, var),
+            var_nm=var,
+        )
 
-        if config.do_ei:
-            _run_plot_step(
-                storm_plots, data, 9, 17, stat_nm,
-                step_name="storm_plots",
-            )
+    if config.do_ei:
+        _run_plot_step(storm_plots, data, 9, 17, stat_nm, step_name="storm_plots")
 
+
+def graph_data(data: WeppcliffData) -> None:
+    config = get_config()
+    if config.do_verb:
+        print(LR, "Plotting data...", end="")
+    for sub in ("Input", "Output", "Other"):
+        create_directory(_plot_path(config.p, sub))
+
+    stat_nm = config.fn
+    if str(stat_nm).upper() == "STATION":
+        stat_nm = data.metadata.get("STATION", "station")
+
+    _plot_input_variables(data, config, stat_nm)
+    if int(config.sm) == 1:
+        _plot_output_variables(data, config, stat_nm)
     _run_plot_step(create_other_plots, data, stat_nm, step_name="create_other_plots")

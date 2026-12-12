@@ -100,11 +100,28 @@ def _fmt_series(
     return pd.Series(out, index=values.index)
 
 
+def _resolve_monthly_header_series(data: WeppcliffData, config):
+    if config.cligen_monthly:
+        return (
+            config.cligen_monthly["MAX_TEMP"],
+            config.cligen_monthly["MIN_TEMP"],
+            config.cligen_monthly["SO_RAD"],
+            config.cligen_monthly["PRECIP"],
+        )
+    mm_loc = 21 if config.do_id else 13
+    mm = data.slot_df(mm_loc)
+    return (
+        mm["MAX_TEMP"].values,
+        mm["MIN_TEMP"].values,
+        mm["SO_RAD"].values,
+        mm["PRECIP"].values,
+    )
+
+
 def generate_header_data(data: WeppcliffData) -> str:
     config = get_config()
     if config.do_verb:
         print(LR, "Generating header data...", end="")
-    mm_loc = 21 if config.do_id else 13
     meta = data.metadata
     station = meta.get("STATION", "STATION")
     lat = _fmt_num(meta.get("LAT", 0), 8, 4)
@@ -114,17 +131,7 @@ def generate_header_data(data: WeppcliffData) -> str:
     byr = _fmt_num(meta.get("B_YR", 0), 4, 0)
     syr = _fmt_num(meta.get("YRS_SIM", 0), 3, 0)
 
-    if config.cligen_monthly:
-        m_max_t = config.cligen_monthly["MAX_TEMP"]
-        m_min_t = config.cligen_monthly["MIN_TEMP"]
-        m_sorad = config.cligen_monthly["SO_RAD"]
-        m_precip = config.cligen_monthly["PRECIP"]
-    else:
-        mm = data.slot_df(mm_loc)
-        m_min_t = mm["MIN_TEMP"].values
-        m_max_t = mm["MAX_TEMP"].values
-        m_sorad = mm["SO_RAD"].values
-        m_precip = mm["PRECIP"].values
+    m_max_t, m_min_t, m_sorad, m_precip = _resolve_monthly_header_series(data, config)
 
     h1 = (
         f" {config.cv}{LR}"
@@ -153,27 +160,12 @@ def generate_header_data(data: WeppcliffData) -> str:
     return h1 + h2 + h3 + h4 + h5
 
 
-def generate_export_data(data: WeppcliffData, dly_loc: int, pcp_loc: int):
-    """Generate body rows for .cli — mirrors R breakpoint/midnight logic."""
-    config = get_config()
-    if config.do_verb:
-        print(LR, "Generating body data...", end="")
+def _compute_adjusted_bps(daily_df: pd.DataFrame, pcp_df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Compute base and rain-gap-adjusted breakpoint counts per day."""
+    from collections import Counter
 
-    daily_df = data.slot_df(dly_loc).copy()
-    if int(config.sm) == 2:
-        daily_df = daily_df.iloc[:1].copy()
-
-    dates = daily_df.iloc[:, 0].astype(str)
-    dy = _fmt_series(dates.str[-2:].astype(int), 2, 0)
-    mn = _fmt_series(dates.str[4:6].astype(int), 2, 0)
-    yr = _fmt_series(dates.str[0:4].astype(int), 4, 0)
-
-    daily_df["BPS"] = daily_df["BPS"].fillna(0)
     daily_ymd = daily_df["YYYYMMDD"].astype(str).to_numpy()
-
-    pcp_df = data.slot_df(pcp_loc).copy()
-    pcp_dt = pd.to_datetime(pcp_df["DT_1"])
-    pcp_df["DT_1"] = pcp_dt
+    pcp_dt = pcp_df["DT_1"]
     pcp_times = (
         pcp_dt.dt.hour * 3600 + pcp_dt.dt.minute * 60 + pcp_dt.dt.second
     ).replace(0, 24 * 3600)
@@ -204,13 +196,13 @@ def generate_export_data(data: WeppcliffData, dly_loc: int, pcp_loc: int):
         increase_rows.extend(np.where(daily_ymd == day)[0].tolist())
     nbrkpt_vals = updated_bps.copy()
     if increase_rows:
-        from collections import Counter
         for row_idx, count in Counter(increase_rows).items():
             updated_bps[row_idx] += count
+    return nbrkpt_vals, updated_bps
 
-    daily_df["BPS"] = nbrkpt_vals
-    daily_df["HEADER_BPS"] = updated_bps
 
+def _build_cligen_daily_precip(pcp_df: pd.DataFrame) -> pd.DataFrame:
+    """Summarize daily AMOUNT, DURATION, TP, and IP from sub-daily precip."""
     by_date = pcp_df.groupby(pcp_df["DT_1"].dt.date, sort=True)
     pcpDF = by_date["PRECIP"].sum().reset_index()
     durDF = by_date["DUR"].sum().reset_index()
@@ -237,22 +229,26 @@ def generate_export_data(data: WeppcliffData, dly_loc: int, pcp_loc: int):
         else:
             tpk_vals.append(0)
 
-    cligen = pd.DataFrame({
+    return pd.DataFrame({
         "YYYYMMDD": pd.to_datetime(pcpDF.iloc[:, 0]).dt.strftime("%Y%m%d"),
         "AMOUNT": pcpDF["PRECIP"],
         "DURATION": durDF["DUR"] / 60,
         "TP": tpk_vals,
         "IP": ipk_vals,
     })
-    daily_merge = pd.merge(daily_df, cligen, on="YYYYMMDD", how="left")
-    zeros = daily_merge["AMOUNT"].isna()
-    for col in ("AMOUNT", "DURATION", "TP", "IP"):
-        daily_merge.loc[zeros, col] = 0
-    daily_merge.loc[daily_merge["DURATION"] > 24, "DURATION"] = 24
-    daily_merge.loc[daily_merge["TP"] > 1, "TP"] = 1
-    daily_merge.loc[daily_merge["TP"] < 0, "TP"] = 0
-    daily_merge.loc[daily_merge["IP"] < 1, "IP"] = 1
 
+
+def _format_export_frame(
+    daily_df: pd.DataFrame,
+    daily_merge: pd.DataFrame,
+    nbrkpt_vals: np.ndarray,
+    updated_bps: np.ndarray,
+    bf: int,
+) -> pd.DataFrame:
+    dates = daily_df.iloc[:, 0].astype(str)
+    dy = _fmt_series(dates.str[-2:].astype(int), 2, 0)
+    mn = _fmt_series(dates.str[4:6].astype(int), 2, 0)
+    yr = _fmt_series(dates.str[0:4].astype(int), 4, 0)
     nbrkpt = _fmt_series(pd.Series(nbrkpt_vals).astype(int), 3, 0)
     adjbrkpt = _fmt_series(pd.Series(updated_bps).astype(int), 3, 0)
     tmin = _fmt_series(daily_df["MIN_TEMP"], 5, 1)
@@ -266,54 +262,81 @@ def generate_export_data(data: WeppcliffData, dly_loc: int, pcp_loc: int):
     tp = _fmt_series(daily_merge["TP"], 5, 2)
     ip = _fmt_series(daily_merge["IP"], 5, 2)
 
-    if int(config.bf) == 1:
-        df_out = pd.DataFrame({
+    if bf == 1:
+        return pd.DataFrame({
             "dy": dy, "mn": mn, "yr": yr, "nbrkpt": nbrkpt,
             "tmax": tmax, "tmin": tmin, "rad": rad, "wvel": wvel, "wdir": wdir, "dew": dew,
             "adjbrkpt": adjbrkpt,
         })
-    else:
-        df_out = pd.DataFrame({
-            "dy": dy, "mn": mn, "yr": yr, "amount": amount, "duration": duration,
-            "tp": tp, "ip": ip, "tmax": tmax, "tmin": tmin, "rad": rad,
-            "wvel": wvel, "wdir": wdir, "dew": dew,
-        })
+    return pd.DataFrame({
+        "dy": dy, "mn": mn, "yr": yr, "amount": amount, "duration": duration,
+        "tp": tp, "ip": ip, "tmax": tmax, "tmin": tmin, "rad": rad,
+        "wvel": wvel, "wdir": wdir, "dew": dew,
+    })
+
+
+def generate_export_data(data: WeppcliffData, dly_loc: int, pcp_loc: int):
+    """Generate body rows for .cli — mirrors R breakpoint/midnight logic."""
+    config = get_config()
+    if config.do_verb:
+        print(LR, "Generating body data...", end="")
+
+    daily_df = data.slot_df(dly_loc).copy()
+    if int(config.sm) == 2:
+        daily_df = daily_df.iloc[:1].copy()
+
+    daily_df["BPS"] = daily_df["BPS"].fillna(0)
+    pcp_df = data.slot_df(pcp_loc).copy()
+    pcp_df["DT_1"] = pd.to_datetime(pcp_df["DT_1"])
+
+    nbrkpt_vals, updated_bps = _compute_adjusted_bps(daily_df, pcp_df)
+    daily_df["BPS"] = nbrkpt_vals
+    daily_df["HEADER_BPS"] = updated_bps
+
+    cligen = _build_cligen_daily_precip(pcp_df)
+    daily_merge = pd.merge(daily_df, cligen, on="YYYYMMDD", how="left")
+    zeros = daily_merge["AMOUNT"].isna()
+    for col in ("AMOUNT", "DURATION", "TP", "IP"):
+        daily_merge.loc[zeros, col] = 0
+    daily_merge.loc[daily_merge["DURATION"] > 24, "DURATION"] = 24
+    daily_merge.loc[daily_merge["TP"] > 1, "TP"] = 1
+    daily_merge.loc[daily_merge["TP"] < 0, "TP"] = 0
+    daily_merge.loc[daily_merge["IP"] < 1, "IP"] = 1
+
+    df_out = _format_export_frame(daily_df, daily_merge, nbrkpt_vals, updated_bps, int(config.bf))
     return [df_out, daily_df]
 
 
-def create_cli_file(data: WeppcliffData, header: str, export) -> None:
-    """Write .cli file — match R line formatting and breakpoint loop indexing."""
-    config = get_config()
-    if config.do_verb:
-        print(LR, "Generating .cli file...", end="")
-
-    pcp_loc = 15 if config.do_id else 5
-    df_out = export[0]
-    daily_df = export[1]
-    pcp_df = data.slot_df(pcp_loc).copy()
-    pcp_df["DT_1"] = pd.to_datetime(pcp_df["DT_1"]).dt.strftime("%Y-%m-%d %H:%M:%S")
-
+def _resolve_cli_window(
+    daily_df: pd.DataFrame,
+    pcp_df: pd.DataFrame,
+    config,
+) -> tuple[int, list[int]]:
+    """Determine starting precip index and daily row indices for .cli emission."""
     current_pcp = 1
-    last_pcp = 0
     daily_rows = list(range(len(daily_df)))
+    if int(config.sid) <= 1 and int(config.sm) != 2:
+        return current_pcp, daily_rows
 
-    if int(config.sid) > 1 or int(config.sm) == 2:
-        storm_locs = pcp_df.index[pcp_df["SID"] == int(config.sid)] if "SID" in pcp_df.columns else pcp_df.index
-        if len(storm_locs):
-            storm_loc = storm_locs.min()
-            end_loc = storm_locs.max()
-            start = pd.Timestamp(pcp_df.loc[storm_loc, "DT_1"]).normalize()
-            end = pd.Timestamp(pcp_df.loc[end_loc, "DT_1"]).normalize()
-            daily_start = int(start.strftime("%Y%m%d"))
-            daily_end = int(end.strftime("%Y%m%d"))
-            gt_rows = pcp_df.index[pcp_df["DT_1"] >= start.strftime("%Y-%m-%d %H:%M:%S")]
-            current_pcp = int(gt_rows.min()) + 1 if len(gt_rows) else 1
-            daily_dates = daily_df["YYYYMMDD"].astype(int)
-            gt_d = daily_df.index[daily_dates >= daily_start]
-            lt_d = daily_df.index[daily_dates <= daily_end]
-            daily_rows = list(gt_d.intersection(lt_d))
-            config.days_count = (end - start).days
+    storm_locs = pcp_df.index[pcp_df["SID"] == int(config.sid)] if "SID" in pcp_df.columns else pcp_df.index
+    if len(storm_locs):
+        storm_loc = storm_locs.min()
+        end_loc = storm_locs.max()
+        start = pd.Timestamp(pcp_df.loc[storm_loc, "DT_1"]).normalize()
+        end = pd.Timestamp(pcp_df.loc[end_loc, "DT_1"]).normalize()
+        daily_start = int(start.strftime("%Y%m%d"))
+        daily_end = int(end.strftime("%Y%m%d"))
+        gt_rows = pcp_df.index[pcp_df["DT_1"] >= start.strftime("%Y-%m-%d %H:%M:%S")]
+        current_pcp = int(gt_rows.min()) + 1 if len(gt_rows) else 1
+        daily_dates = daily_df["YYYYMMDD"].astype(int)
+        gt_d = daily_df.index[daily_dates >= daily_start]
+        lt_d = daily_df.index[daily_dates <= daily_end]
+        daily_rows = list(gt_d.intersection(lt_d))
+        config.days_count = (end - start).days
+    return current_pcp, daily_rows
 
+
+def _prepare_pcp_emit_context(pcp_df: pd.DataFrame):
     dt_str = pcp_df["DT_1"].to_numpy()
     clock_h = np.array([s[11:13] for s in dt_str], dtype=object)
     clock_m = np.array([s[14:16] for s in dt_str], dtype=object)
@@ -336,84 +359,89 @@ def create_cli_file(data: WeppcliffData, header: str, export) -> None:
     btw_arr = pcp_df["BTW"].to_numpy(dtype=float) if "BTW" in pcp_df.columns else np.zeros(len(pcp_df))
     dur_arr = pcp_df["DUR"].to_numpy(dtype=float)
     precip_arr = pcp_df["PRECIP"].to_numpy(dtype=float)
-    emit_ctx = build_pcp_emit_context(clock_h, clock_m, cligen_h, cligen_m, btw_arr, dur_arr, precip_arr)
+    return build_pcp_emit_context(clock_h, clock_m, cligen_h, cligen_m, btw_arr, dur_arr, precip_arr)
 
-    if len(daily_df) < math.ceil(config.days_count):
-        raise ValueError(
-            "There are missing data. Rerun and perform quality checking [-qc] and fill missing data [-id]."
+
+def _format_daily_cli_row(row: pd.Series, bf: int) -> str:
+    if bf == 0:
+        return (
+            f"{LR}  {row['dy']}   {row['mn']}  {row['yr']} {row['amount']} {row['duration']} "
+            f"{row['tp']} {row['ip']} {row['tmax']}  {row['tmin']}  {row['rad']}  "
+            f"{row['wvel']}  {row['wdir']}  {row['dew']}"
         )
+    # R paste ends at dew; trailing spaces come from cat(sep=" ") on write.
+    return (
+        f"{LR}  {row['dy']}   {row['mn']}  {row['yr']}    {row['adjbrkpt']}   "
+        f"{row['tmax']}  {row['tmin']}  {row['rad']}  {row['wvel']}  {row['wdir']}  {row['dew']}"
+    )
 
-    create_directory(config.o)
-    out_dir = Path(config.o)
-    fn = config.fn
-    if str(fn).upper() == "STATION":
-        fn = data.metadata.get("STATION", "station")
-    cli_path = out_dir / f"{fn}.cli"
+
+def _next_day_opens_continuation(
+    day_pos: int,
+    daily_rows: list[int],
+    daily_df: pd.DataFrame,
+    current_pcp: int,
+    loop_bps: int,
+    emit_ctx,
+) -> bool:
+    if day_pos + 1 >= len(daily_rows):
+        return False
+    next_i = daily_rows[day_pos + 1]
+    if int(daily_df.iloc[next_i]["BPS"]) <= 0:
+        return False
+    preview = current_pcp + loop_bps - 1
+    if preview > emit_ctx.n:
+        return False
+    pidx = preview - 1
+    return first_breakpoint_time(
+        emit_ctx.clock_h[pidx],
+        emit_ctx.clock_m[pidx],
+        emit_ctx.cligen_h[pidx],
+        emit_ctx.cligen_m[pidx],
+        emit_ctx.dur[pidx],
+    ) == 0.0
+
+
+def _emit_cli_body_lines(
+    df_out: pd.DataFrame,
+    daily_df: pd.DataFrame,
+    daily_rows: list[int],
+    current_pcp: int,
+    emit_ctx,
+    header: str,
+    bf: int,
+) -> tuple[list[str], list]:
+    from Source.cli_validate import simulate_day_lines
 
     lines = [header]
     zero_out = _fmt_num(0, 6, 2)
     violations: list = []
     fmt_time = lambda t: _fmt_num(t, 6, 3)
     fmt_depth = lambda d: _fmt_num(d, 6, 2)
-
-    if int(config.bf) == 1:
-        violations.extend(validate_export_bps(export))
-
-    from Source.cli_validate import simulate_day_lines
+    last_pcp = 0
 
     for day_pos, i in enumerate(daily_rows):
-        row = df_out.iloc[i]
-        if int(config.bf) == 0:
-            temp_new = (
-                f"{LR}  {row['dy']}   {row['mn']}  {row['yr']} {row['amount']} {row['duration']} "
-                f"{row['tp']} {row['ip']} {row['tmax']}  {row['tmin']}  {row['rad']}  "
-                f"{row['wvel']}  {row['wdir']}  {row['dew']}"
-            )
-        else:
-            # R paste ends at dew; trailing spaces come from cat(sep=" ") on write.
-            temp_new = (
-                f"{LR}  {row['dy']}   {row['mn']}  {row['yr']}    {row['adjbrkpt']}   "
-                f"{row['tmax']}  {row['tmin']}  {row['rad']}  {row['wvel']}  {row['wdir']}  {row['dew']}"
-            )
-        lines.append(temp_new)
-
-        header_bps = int(daily_df.iloc[i]["HEADER_BPS"]) if int(config.bf) == 1 else 0
+        lines.append(_format_daily_cli_row(df_out.iloc[i], bf))
+        header_bps = int(daily_df.iloc[i]["HEADER_BPS"]) if bf == 1 else 0
         loop_bps = int(daily_df.iloc[i]["BPS"]) if daily_df.iloc[i]["BPS"] == daily_df.iloc[i]["BPS"] else 0
 
-        if int(config.bf) == 1:
+        if bf == 1:
             sim, _next = simulate_day_lines(
                 day_pos, daily_df, current_pcp, daily_rows, emit_ctx, header_bps
             )
             violations.extend(validate_loop_bounds(sim, emit_ctx.n))
 
-        if int(config.bf) == 1 and loop_bps > 0:
-            next_day_opens_continuation = False
-            if day_pos + 1 < len(daily_rows):
-                next_i = daily_rows[day_pos + 1]
-                if int(daily_df.iloc[next_i]["BPS"]) > 0:
-                    preview = current_pcp + loop_bps - 1
-                    if preview <= emit_ctx.n:
-                        pidx = preview - 1
-                        next_day_opens_continuation = first_breakpoint_time(
-                            clock_h[pidx],
-                            clock_m[pidx],
-                            cligen_h[pidx],
-                            cligen_m[pidx],
-                            dur_arr[pidx],
-                        ) == 0.0
-
+        if bf == 1 and loop_bps > 0:
+            opens_cont = _next_day_opens_continuation(
+                day_pos, daily_rows, daily_df, current_pcp, loop_bps, emit_ctx
+            )
             day_breakpoints, bp_lines, last_pcp = emit_day_breakpoints(
-                loop_bps,
-                current_pcp,
-                emit_ctx,
-                fmt_time=fmt_time,
-                fmt_depth=fmt_depth,
-                zero_depth_str=zero_out,
-                next_day_opens_continuation=next_day_opens_continuation,
+                loop_bps, current_pcp, emit_ctx,
+                fmt_time=fmt_time, fmt_depth=fmt_depth,
+                zero_depth_str=zero_out, next_day_opens_continuation=opens_cont,
             )
             for bp_line in bp_lines:
                 lines.append(f"{LR}{bp_line}")
-
             violations.extend(
                 validate_day_emission(
                     day_breakpoints,
@@ -422,6 +450,38 @@ def create_cli_file(data: WeppcliffData, header: str, export) -> None:
                 )
             )
         current_pcp = last_pcp + 1
+    return lines, violations
+
+
+def create_cli_file(data: WeppcliffData, header: str, export) -> None:
+    """Write .cli file — match R line formatting and breakpoint loop indexing."""
+    config = get_config()
+    if config.do_verb:
+        print(LR, "Generating .cli file...", end="")
+
+    pcp_loc = 15 if config.do_id else 5
+    df_out, daily_df = export[0], export[1]
+    pcp_df = data.slot_df(pcp_loc).copy()
+    pcp_df["DT_1"] = pd.to_datetime(pcp_df["DT_1"]).dt.strftime("%Y-%m-%d %H:%M:%S")
+
+    current_pcp, daily_rows = _resolve_cli_window(daily_df, pcp_df, config)
+    emit_ctx = _prepare_pcp_emit_context(pcp_df)
+
+    if len(daily_df) < math.ceil(config.days_count):
+        raise ValueError(
+            "There are missing data. Rerun and perform quality checking [-qc] and fill missing data [-id]."
+        )
+
+    create_directory(config.o)
+    fn = data.metadata.get("STATION", "station") if str(config.fn).upper() == "STATION" else config.fn
+    cli_path = Path(config.o) / f"{fn}.cli"
+
+    bf = int(config.bf)
+    violations: list = validate_export_bps(export) if bf == 1 else []
+    lines, body_violations = _emit_cli_body_lines(
+        df_out, daily_df, daily_rows, current_pcp, emit_ctx, header, bf
+    )
+    violations.extend(body_violations)
 
     # R writes with cat(temp.file) default sep=" ". Each body element starts with
     # lr (newline), so the separator becomes a trailing space on the prior line.

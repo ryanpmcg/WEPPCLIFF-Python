@@ -108,6 +108,69 @@ def _l1_scalar_prior(
     return float(rng.normal(prior.mean, prior.std * 0.25))
 
 
+def _donor_aggregate(
+    values: NDArray[np.float64],
+    tau: NDArray[np.float64],
+    mask: NDArray[np.bool_],
+    *,
+    tau_target: float,
+    circular: bool,
+) -> float:
+    """Aggregate donor pool via circular mean or τ-weighted mean."""
+    if not mask.any():
+        return float("nan")
+    if circular:
+        return _circular_mean_degrees(values[mask])
+    return _tau_weighted_mean(values[mask], tau[mask], tau_target)
+
+
+def _resolve_scalar_fill(
+    out: NDArray[np.float64],
+    *,
+    idx: int,
+    clusters: NDArray[np.float64],
+    seasons: NDArray[np.int_],
+    tau: NDArray[np.float64],
+    variable: str,
+    model: WeatherTypeModel | None,
+    store: KoppenPriorStore,
+    zone: str,
+    rng: np.random.Generator,
+    circular: bool,
+    report: ImputationReport | None,
+) -> float:
+    """Resolve one missing scalar via cluster → adjacent → season → L2 → L1 → global."""
+    cid = clusters[idx]
+    season = int(seasons[idx])
+    tau_target = float(tau[idx]) if np.isfinite(tau[idx]) else 0.5
+    _, component = _cluster_component(cid)
+    finite = np.isfinite(out)
+
+    for mask, is_adjacent in (
+        (finite & (clusters == cid) & (seasons == season), False),
+        (finite & np.isin(clusters, _adjacent_weather_clusters(float(cid))) & (seasons == season), True),
+        (finite & (seasons == season), False),
+    ):
+        fill = _donor_aggregate(out, tau, mask, tau_target=tau_target, circular=circular)
+        if np.isfinite(fill):
+            if is_adjacent and report is not None and "resilient_adjacent_cluster" not in report.strategies:
+                report.strategies.append("resilient_adjacent_cluster")
+            return fill
+
+    for fill in (
+        _mixture_component_mean(model, season, component, variable),
+        _l1_scalar_prior(store, zone, season, variable, rng=rng),
+    ):
+        if np.isfinite(fill):
+            return fill
+
+    if report is not None:
+        report.mark_low_confidence(f"L3 global mean fallback for {variable}")
+    if circular:
+        return 0.0
+    return float(np.nanmean(out[finite])) if finite.any() else 0.0
+
+
 def _impute_scalar_directed(
     values: NDArray[np.float64],
     *,
@@ -128,66 +191,20 @@ def _impute_scalar_directed(
     n_filled = 0
 
     for idx in np.where(need)[0]:
-        cid = clusters[idx]
-        season = int(seasons[idx])
-        tau_target = float(tau[idx]) if np.isfinite(tau[idx]) else 0.5
-        _, component = _cluster_component(cid)
-
-        loc = np.isfinite(out) & (clusters == cid) & (seasons == season)
-        if loc.any():
-            if circular:
-                fill = _circular_mean_degrees(out[loc])
-            else:
-                fill = _tau_weighted_mean(out[loc], tau[loc], tau_target)
-            if np.isfinite(fill):
-                out[idx] = fill
-                n_filled += 1
-                continue
-
-        neighbor_ids = _adjacent_weather_clusters(float(cid))
-        if neighbor_ids:
-            loc = np.isfinite(out) & np.isin(clusters, neighbor_ids) & (seasons == season)
-            if loc.any():
-                if circular:
-                    fill = _circular_mean_degrees(out[loc])
-                else:
-                    fill = _tau_weighted_mean(out[loc], tau[loc], tau_target)
-                if np.isfinite(fill):
-                    out[idx] = fill
-                    n_filled += 1
-                    if report is not None and "resilient_adjacent_cluster" not in report.strategies:
-                        report.strategies.append("resilient_adjacent_cluster")
-                    continue
-
-        loc = np.isfinite(out) & (seasons == season)
-        if loc.any():
-            if circular:
-                fill = _circular_mean_degrees(out[loc])
-            else:
-                fill = _tau_weighted_mean(out[loc], tau[loc], tau_target)
-            if np.isfinite(fill):
-                out[idx] = fill
-                n_filled += 1
-                continue
-
-        fill = _mixture_component_mean(model, season, component, variable)
-        if np.isfinite(fill):
-            out[idx] = fill
-            n_filled += 1
-            continue
-
-        fill = _l1_scalar_prior(store, zone, season, variable, rng=rng)
-        if np.isfinite(fill):
-            out[idx] = fill
-            n_filled += 1
-            continue
-
-        if circular:
-            out[idx] = 0.0
-        else:
-            out[idx] = float(np.nanmean(out[np.isfinite(out)])) if np.isfinite(out).any() else 0.0
-        if report is not None:
-            report.mark_low_confidence(f"L3 global mean fallback for {variable}")
+        out[idx] = _resolve_scalar_fill(
+            out,
+            idx=int(idx),
+            clusters=clusters,
+            seasons=seasons,
+            tau=tau,
+            variable=variable,
+            model=model,
+            store=store,
+            zone=zone,
+            rng=rng,
+            circular=circular,
+            report=report,
+        )
         n_filled += 1
 
     return out, n_filled
@@ -211,6 +228,43 @@ def _enforce_temperature_order(
     return tmin, tmax, violations
 
 
+def _prepare_daily_context(
+    dly_var_df: pd.DataFrame,
+    yyyymmdd: pd.Series | NDArray[np.str_],
+    *,
+    lat_deg: float,
+    elev_m: float,
+    config: WeppcliffConfig,
+    report: ImputationReport | None,
+) -> tuple[
+    ImputationReport,
+    pd.DataFrame,
+    KoppenPriorStore,
+    str,
+    NDArray[np.int_],
+    NDArray[np.float64],
+    NDArray[np.float64],
+]:
+    """Initialize L3 report, prior store, Köppen zone, seasons, clusters, and τ."""
+    from Source.phigi.l1_priors import load_default_priors
+    from Source.phigi.report import ImputationReport
+
+    rep = report or ImputationReport()
+    if "L3_daily" not in rep.layers_used:
+        rep.layers_used.append("L3_daily")
+
+    out = dly_var_df.copy()
+    store = load_default_priors()
+    zone = store.resolve_zone(str(config.kg), lat_deg, float(getattr(config, "lon", 0.0)))
+    dates = as_yyyymmdd_strings(yyyymmdd)
+    seasons = _seasons_for_dates(dates, lat_deg)
+    clusters = pd.to_numeric(out["CLUSTER"], errors="coerce").to_numpy(dtype=np.float64)
+    r_cs = clear_sky_series_langleys(dates.tolist(), lat_deg=lat_deg, elev_m=elev_m)
+    so_rad = pd.to_numeric(out.get("SO_RAD"), errors="coerce").to_numpy(dtype=np.float64)
+    tau = compute_tau(so_rad, r_cs)
+    return rep, out, store, zone, seasons, clusters, tau
+
+
 def impute_daily_temperature(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series | NDArray[np.str_],
@@ -223,60 +277,31 @@ def impute_daily_temperature(
     rng: np.random.Generator | None = None,
 ) -> pd.DataFrame:
     """L3b: τ-conditioned MIN/MAX temperature imputation."""
-    from Source.phigi.l1_priors import load_default_priors
-    from Source.phigi.report import ImputationReport
-
-    rep = report or ImputationReport()
-    if "L3_daily" not in rep.layers_used:
-        rep.layers_used.append("L3_daily")
-
-    out = dly_var_df.copy()
-    gen = rng or np.random.default_rng(int(getattr(config, "seed", 42)))
-    store = load_default_priors()
-    zone = store.resolve_zone(
-        str(config.kg),
-        lat_deg,
-        float(getattr(config, "lon", 0.0)),
+    rep, out, store, zone, seasons, clusters, tau = _prepare_daily_context(
+        dly_var_df, yyyymmdd, lat_deg=lat_deg, elev_m=elev_m, config=config, report=report
     )
+    gen = rng or np.random.default_rng(int(getattr(config, "seed", 42)))
 
-    dates = as_yyyymmdd_strings(yyyymmdd)
-    seasons = _seasons_for_dates(dates, lat_deg)
-    clusters = pd.to_numeric(out["CLUSTER"], errors="coerce").to_numpy(dtype=np.float64)
-    r_cs = clear_sky_series_langleys(dates.tolist(), lat_deg=lat_deg, elev_m=elev_m)
-    so_rad = pd.to_numeric(out.get("SO_RAD"), errors="coerce").to_numpy(dtype=np.float64)
-    tau = compute_tau(so_rad, r_cs)
-
-    min_temp = pd.to_numeric(out.get("MIN_TEMP"), errors="coerce").to_numpy(dtype=np.float64, copy=True)
-    max_temp = pd.to_numeric(out.get("MAX_TEMP"), errors="coerce").to_numpy(dtype=np.float64, copy=True)
-
+    temps = {
+        name: pd.to_numeric(out.get(name), errors="coerce").to_numpy(dtype=np.float64, copy=True)
+        for name in _TEMP_VARS
+    }
     n_filled = 0
-    for var_name, arr in (("MIN_TEMP", min_temp), ("MAX_TEMP", max_temp)):
+    for var_name in _TEMP_VARS:
+        arr = temps[var_name]
         need = ~np.isfinite(arr)
         if not need.any():
             continue
         filled, n = _impute_scalar_directed(
-            arr,
-            need=need,
-            clusters=clusters,
-            seasons=seasons,
-            tau=tau,
-            variable=var_name,
-            model=weather_model,
-            store=store,
-            zone=zone,
-            rng=gen,
-            report=rep,
+            arr, need=need, clusters=clusters, seasons=seasons, tau=tau,
+            variable=var_name, model=weather_model, store=store, zone=zone, rng=gen, report=rep,
         )
         n_filled += n
-        if var_name == "MIN_TEMP":
-            min_temp = filled
-        else:
-            max_temp = filled
+        temps[var_name] = filled
 
-    min_temp, max_temp, n_violations = _enforce_temperature_order(min_temp, max_temp)
+    min_temp, max_temp, n_violations = _enforce_temperature_order(temps["MIN_TEMP"], temps["MAX_TEMP"])
     if n_violations:
         rep.notes.append(f"L3 corrected {n_violations} Tmin>Tmax violations")
-
     out["MIN_TEMP"] = min_temp
     out["MAX_TEMP"] = max_temp
     rep.n_temp_imputed += n_filled
@@ -297,28 +322,10 @@ def impute_daily_moisture_wind(
     rng: np.random.Generator | None = None,
 ) -> pd.DataFrame:
     """L3c/L3d: dew point and wind after temperature is filled."""
-    from Source.phigi.l1_priors import load_default_priors
-    from Source.phigi.report import ImputationReport
-
-    rep = report or ImputationReport()
-    if "L3_daily" not in rep.layers_used:
-        rep.layers_used.append("L3_daily")
-
-    out = dly_var_df.copy()
-    gen = rng or np.random.default_rng(int(getattr(config, "seed", 42)) + 1)
-    store = load_default_priors()
-    zone = store.resolve_zone(
-        str(config.kg),
-        lat_deg,
-        float(getattr(config, "lon", 0.0)),
+    rep, out, store, zone, seasons, clusters, tau = _prepare_daily_context(
+        dly_var_df, yyyymmdd, lat_deg=lat_deg, elev_m=elev_m, config=config, report=report
     )
-
-    dates = as_yyyymmdd_strings(yyyymmdd)
-    seasons = _seasons_for_dates(dates, lat_deg)
-    clusters = pd.to_numeric(out["CLUSTER"], errors="coerce").to_numpy(dtype=np.float64)
-    r_cs = clear_sky_series_langleys(dates.tolist(), lat_deg=lat_deg, elev_m=elev_m)
-    so_rad = pd.to_numeric(out.get("SO_RAD"), errors="coerce").to_numpy(dtype=np.float64)
-    tau = compute_tau(so_rad, r_cs)
+    gen = rng or np.random.default_rng(int(getattr(config, "seed", 42)) + 1)
 
     n_filled = 0
     for var_name in _MOISTURE_WIND_VARS:
@@ -351,6 +358,20 @@ def impute_daily_moisture_wind(
     return out
 
 
+def _finalize_posterior_temp_order(out: pd.DataFrame, rep: ImputationReport) -> pd.DataFrame:
+    """Enforce MIN_TEMP ≤ MAX_TEMP after optional PyMICE residual fill."""
+    min_temp, max_temp, n_violations = _enforce_temperature_order(
+        out["MIN_TEMP"].to_numpy(dtype=np.float64),
+        out["MAX_TEMP"].to_numpy(dtype=np.float64),
+    )
+    out["MIN_TEMP"] = min_temp
+    out["MAX_TEMP"] = max_temp
+    if n_violations:
+        rep.notes.append(f"L3 post-PyMICE corrected {n_violations} Tmin>Tmax violations")
+    rep.notes.append("L3 daily posterior: directed temperature → moisture/wind")
+    return out
+
+
 def impute_daily_posterior(
     dly_var_df: pd.DataFrame,
     yyyymmdd: pd.Series | NDArray[np.str_],
@@ -366,46 +387,12 @@ def impute_daily_posterior(
 
     Expects SO_RAD already imputed (L0/L3 τ stage). EVENT/PRECIP handled by L4.
     """
+    from Source.phigi.l3_pymice import pymice_directed_daily_fill
     from Source.phigi.report import ImputationReport
 
     rep = report or ImputationReport(gf=str(config.gf))
-    model = weather_model
-
-    out = impute_daily_temperature(
-        dly_var_df,
-        yyyymmdd,
-        lat_deg=lat_deg,
-        elev_m=elev_m,
-        config=config,
-        weather_model=model,
-        report=rep,
-    )
-    out = impute_daily_moisture_wind(
-        out,
-        yyyymmdd,
-        lat_deg=lat_deg,
-        elev_m=elev_m,
-        config=config,
-        weather_model=model,
-        report=rep,
-    )
-    from Source.phigi.l3_pymice import pymice_directed_daily_fill
-
-    out = pymice_directed_daily_fill(
-        out,
-        yyyymmdd,
-        lat_deg=lat_deg,
-        elev_m=elev_m,
-        config=config,
-        report=rep,
-    )
-    min_temp, max_temp, n_violations = _enforce_temperature_order(
-        out["MIN_TEMP"].to_numpy(dtype=np.float64),
-        out["MAX_TEMP"].to_numpy(dtype=np.float64),
-    )
-    out["MIN_TEMP"] = min_temp
-    out["MAX_TEMP"] = max_temp
-    if n_violations:
-        rep.notes.append(f"L3 post-PyMICE corrected {n_violations} Tmin>Tmax violations")
-    rep.notes.append("L3 daily posterior: directed temperature → moisture/wind")
-    return out
+    shared = dict(lat_deg=lat_deg, elev_m=elev_m, config=config, report=rep)
+    out = impute_daily_temperature(dly_var_df, yyyymmdd, weather_model=weather_model, **shared)
+    out = impute_daily_moisture_wind(out, yyyymmdd, weather_model=weather_model, **shared)
+    out = pymice_directed_daily_fill(out, yyyymmdd, **shared)
+    return _finalize_posterior_temp_order(out, rep)

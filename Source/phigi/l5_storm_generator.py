@@ -57,6 +57,30 @@ def _pool_templates_for_cluster(
     return templates
 
 
+def _parametric_pulse_schedule(
+    n: int,
+    span_min: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return depth fractions, minute offsets, and durations for ``n`` pulses."""
+    if n == 1:
+        return (
+            np.array([1.0], dtype=np.float64),
+            np.array([0.0], dtype=np.float64),
+            np.array([max(span_min, 1.0)], dtype=np.float64),
+        )
+    if n == 2:
+        return (
+            np.array([0.7, 0.3], dtype=np.float64),
+            np.array([0.0, span_min * 0.35], dtype=np.float64),
+            np.array([span_min * 0.4, span_min * 0.35], dtype=np.float64),
+        )
+    return (
+        np.ones(n, dtype=np.float64) / n,
+        np.linspace(0.0, span_min * 0.75, n),
+        np.full(n, span_min / n, dtype=np.float64),
+    )
+
+
 def generate_parametric_day(
     *,
     yyyymmdd: str,
@@ -74,18 +98,7 @@ def generate_parametric_day(
     n = max(1, int(bps))
     base = pd.to_datetime(str(yyyymmdd), format="%Y%m%d")
     span_min = float(max(int(elen), 1) * 15.0)
-    if n == 1:
-        fracs = np.array([1.0], dtype=np.float64)
-        offsets = np.array([0.0], dtype=np.float64)
-        dur = np.array([max(span_min, 1.0)], dtype=np.float64)
-    elif n == 2:
-        fracs = np.array([0.7, 0.3], dtype=np.float64)
-        offsets = np.array([0.0, span_min * 0.35], dtype=np.float64)
-        dur = np.array([span_min * 0.4, span_min * 0.35], dtype=np.float64)
-    else:
-        fracs = np.ones(n, dtype=np.float64) / n
-        offsets = np.linspace(0.0, span_min * 0.75, n)
-        dur = np.full(n, span_min / n, dtype=np.float64)
+    fracs, offsets, dur = _parametric_pulse_schedule(n, span_min)
 
     total = float(max(daily_precip, 0.0))
     max_off = float(offsets.max()) if len(offsets) else 0.0
@@ -115,180 +128,208 @@ def generate_parametric_day(
     return pd.DataFrame(rows)
 
 
-def impute_phigi_subdaily(
-    imp_df: pd.DataFrame,
+def _select_template_candidate_day(
+    pooled_templates: list,
     *,
     observed_ts: pd.DataFrame,
-    daily_events: pd.DataFrame,
-    config: ImputeConfig | object,
-    imp_method: str = "midastouch",
-    report: ImputationReport | None = None,
-) -> tuple[pd.DataFrame, list[str], list[EIValidationResult], int]:
-    """
-    L5 orchestrator: template donors → parametric pulse → PyMICE FCS fallback.
-
-    Returns filled dataframe, strategy tags, EI validation results, and day count.
-    """
-    from Source.phigi.report import ImputationReport
-
-    rep = report or ImputationReport()
-    if "L5" not in rep.layers_used:
-        rep.layers_used.append("L5")
-
-    cfg = _config_from_any(config)
-    strategies: list[str] = []
-    ei_results: list[EIValidationResult] = []
-    work = imp_df.copy()
-    value_cols = [c for c in ("DUR", "PRECIP", "HOUR", "MINUTE", "SECOND") if c in work.columns]
-    if not value_cols:
-        return work, strategies, ei_results, 0
-
-    templates = extract_day_templates(observed_ts)
-    prior_store = load_default_priors()
-    kg_zone = prior_store.resolve_zone(
-        str(getattr(cfg, "kg", "AUTO")),
-        float(getattr(cfg, "lat", 45.0)),
-        float(getattr(cfg, "lon", 0.0)),
-    )
-    rng = np.random.default_rng(cfg.seed)
-    dates = daily_events.copy()
-    dates["YYYYMMDD"] = dates["YYYYMMDD"].astype(str)
-
-    if "YYYYMMDD" not in work.columns and "DT_1" in work.columns:
-        work["YYYYMMDD"] = pd.to_datetime(work["DT_1"]).dt.strftime("%Y%m%d")
-
-    n_days = 0
-    out_parts: list[pd.DataFrame] = []
-
-    for ymd, day_rows in work.groupby(work["YYYYMMDD"].astype(str), sort=False):
-        day_rows = day_rows.copy()
-        needs_fill = day_rows[value_cols].isna().any(axis=1)
-        if not needs_fill.any():
-            out_parts.append(day_rows)
-            continue
-
-        meta = dates.loc[dates["YYYYMMDD"] == str(ymd)]
-        if meta.empty:
-            out_parts.append(day_rows)
-            continue
-
-        meta_row = meta.iloc[0]
-        cluster = int(meta_row.get("CLUSTER", day_rows["CLUSTER"].iloc[0]))
-        bps = int(meta_row.get("BPS", needs_fill.sum()) or needs_fill.sum())
-        daily_p = float(meta_row.get("PRECIP", day_rows["PRECIP"].sum(skipna=True)) or 0.0)
-        elen = int(meta_row.get("ELEN", 1) or 1)
-
-        synth: pd.DataFrame | None = None
-        tag = ""
-
-        pooled_templates = _pool_templates_for_cluster(
-            templates,
+    ymd: str,
+    cluster: int,
+    bps: int,
+    daily_p: float,
+    rng: np.random.Generator,
+    strategies: list[str],
+    rep: ImputationReport,
+) -> tuple[pd.DataFrame | None, str]:
+    """Sample K template candidates and pick the best I30 match."""
+    if not pooled_templates:
+        return None, ""
+    candidates: list[pd.DataFrame] = []
+    cluster_donors = [observed_ts.loc[observed_ts["CLUSTER"] == cluster].copy()]
+    for _ in range(_K_CANDIDATES):
+        donor = select_donor_template(
+            pooled_templates,
             cluster=cluster,
-            kg_zone=kg_zone,
+            bps=bps,
+            daily_precip=daily_p,
+            rng=rng,
         )
-        if len(pooled_templates) > len([t for t in templates if t.cluster == cluster]):
-            if "kg_pooled_templates" not in rep.strategies:
-                rep.strategies.append("kg_pooled_templates")
-
-        if pooled_templates:
-            candidates: list[pd.DataFrame] = []
-            cluster_donors = [
-                observed_ts.loc[observed_ts["CLUSTER"] == cluster].copy()
-            ]
-            for k in range(_K_CANDIDATES):
-                donor = select_donor_template(
-                    pooled_templates,
-                    cluster=cluster,
-                    bps=bps,
-                    daily_precip=daily_p,
-                    rng=rng,
-                )
-                if donor is None:
-                    continue
-                start_min = cluster_median_start(pooled_templates, cluster)
-                candidate = apply_template_to_day(
-                    donor,
-                    yyyymmdd=str(ymd),
-                    daily_precip=daily_p,
-                    bps=bps,
-                    cluster=cluster,
-                    start_minute=start_min,
-                )
-                candidates.append(candidate)
-
-            if candidates:
-                synth, ei_pick, pick_idx = select_best_i30_candidate(
-                    candidates,
-                    cluster_donors,
-                )
-                if synth is not None:
-                    tag = f"storm_template_{ymd}"
-                    if pick_idx >= 0 and ei_pick is not None and ei_pick.passed:
-                        strategies.append(f"i30_pass_{ymd}")
-                    elif pick_idx >= 0:
-                        strategies.append(f"i30_best_{ymd}")
-                        rep.mark_low_confidence(f"L5 I30 below donor threshold on {ymd}")
-
-        if synth is None:
-            start_min = (
-                cluster_median_start(templates, cluster)
-                if templates
-                else _DEFAULT_START_MINUTE
-            )
-            synth = generate_parametric_day(
-                yyyymmdd=str(ymd),
-                cluster=cluster,
-                bps=bps,
+        if donor is None:
+            continue
+        start_min = cluster_median_start(pooled_templates, cluster)
+        candidates.append(
+            apply_template_to_day(
+                donor,
+                yyyymmdd=ymd,
                 daily_precip=daily_p,
-                elen=elen,
+                bps=bps,
+                cluster=cluster,
                 start_minute=start_min,
             )
-            tag = f"parametric_pulse_{ymd}"
+        )
+    if not candidates:
+        return None, ""
+    synth, ei_pick, pick_idx = select_best_i30_candidate(candidates, cluster_donors)
+    if synth is None:
+        return None, ""
+    if pick_idx >= 0 and ei_pick is not None and ei_pick.passed:
+        strategies.append(f"i30_pass_{ymd}")
+    elif pick_idx >= 0:
+        strategies.append(f"i30_best_{ymd}")
+        rep.mark_low_confidence(f"L5 I30 below donor threshold on {ymd}")
+    return synth, f"storm_template_{ymd}"
 
-        strategies.append(tag)
-        n_days += 1
 
-        fill_locs = day_rows.index[needs_fill]
-        n_fill = min(len(fill_locs), len(synth))
-        for i in range(n_fill):
-            loc = fill_locs[i]
-            for col in value_cols:
-                if col in synth.columns:
-                    day_rows.loc[loc, col] = synth.iloc[i][col]
-            if "DT_1" in day_rows.columns and "DT_1" in synth.columns:
-                day_rows.loc[loc, "DT_1"] = synth.iloc[i]["DT_1"]
+def _apply_synth_and_fcs_fallback(
+    day_rows: pd.DataFrame,
+    synth: pd.DataFrame,
+    *,
+    needs_fill: pd.Series,
+    value_cols: list[str],
+    ymd: str,
+    cfg: ImputeConfig,
+    imp_method: str,
+    strategies: list[str],
+    rep: ImputationReport,
+) -> pd.DataFrame:
+    """Copy synthetic rows into missing day slots and run FCS on any leftover NA."""
+    fill_locs = day_rows.index[needs_fill]
+    for i in range(min(len(fill_locs), len(synth))):
+        loc = fill_locs[i]
+        for col in value_cols:
+            if col in synth.columns:
+                day_rows.loc[loc, col] = synth.iloc[i][col]
+        if "DT_1" in day_rows.columns and "DT_1" in synth.columns:
+            day_rows.loc[loc, "DT_1"] = synth.iloc[i]["DT_1"]
 
-        still_missing = day_rows.loc[fill_locs, value_cols].isna().any(axis=1)
-        remaining = fill_locs[still_missing.to_numpy()]
-        if len(remaining) and str(cfg.pm).upper() == "T":
-            strategies.append(f"fcs_fallback_{ymd}")
-            rep.mark_low_confidence("L5 subdaily PyMICE FCS fallback; confidence=low")
-            filled = _run_mice_on_frame(
-                day_rows.loc[remaining, value_cols],
-                imp_method=imp_method,
-                config=cfg,
-            )
-            for col in value_cols:
-                day_rows.loc[remaining, col] = filled[col].to_numpy()
+    still_missing = day_rows.loc[fill_locs, value_cols].isna().any(axis=1)
+    remaining = fill_locs[still_missing.to_numpy()]
+    if len(remaining) and str(cfg.pm).upper() == "T":
+        strategies.append(f"fcs_fallback_{ymd}")
+        rep.mark_low_confidence("L5 subdaily PyMICE FCS fallback; confidence=low")
+        filled = _run_mice_on_frame(
+            day_rows.loc[remaining, value_cols],
+            imp_method=imp_method,
+            config=cfg,
+        )
+        for col in value_cols:
+            day_rows.loc[remaining, col] = filled[col].to_numpy()
+    return day_rows
 
-        if "DT_1" in day_rows.columns and not any(s.startswith(("i30_pass_", "i30_best_")) for s in strategies if str(ymd) in s):
-            cluster_donors = [
-                observed_ts.loc[observed_ts["CLUSTER"] == cluster].copy()
-            ]
-            ei = validate_i30_against_donors(
-                day_rows.loc[needs_fill, ["DT_1", "DUR", "PRECIP"]].dropna(subset=["DT_1"]),
-                cluster_donors,
-            )
-            ei_results.append(ei)
-            if not ei.passed:
-                strategies.append(f"i30_warn_{ymd}")
-                rep.mark_low_confidence(f"L5 I30 validation warn on {ymd}")
 
-        if "DT_1" in day_rows.columns:
-            day_rows = resolve_overlaps(day_rows)
-            day_rows = trim_overlap_durations(day_rows)
-        out_parts.append(day_rows)
+def _validate_and_trim_day(
+    day_rows: pd.DataFrame,
+    *,
+    needs_fill: pd.Series,
+    observed_ts: pd.DataFrame,
+    cluster: int,
+    ymd: str,
+    strategies: list[str],
+    ei_results: list[EIValidationResult],
+    rep: ImputationReport,
+) -> pd.DataFrame:
+    """Validate I30 if not already checked during K-selection, then trim overlaps."""
+    if "DT_1" not in day_rows.columns:
+        return day_rows
+    already_checked = any(
+        s.startswith(("i30_pass_", "i30_best_")) for s in strategies if ymd in s
+    )
+    if not already_checked:
+        cluster_donors = [observed_ts.loc[observed_ts["CLUSTER"] == cluster].copy()]
+        ei = validate_i30_against_donors(
+            day_rows.loc[needs_fill, ["DT_1", "DUR", "PRECIP"]].dropna(subset=["DT_1"]),
+            cluster_donors,
+        )
+        ei_results.append(ei)
+        if not ei.passed:
+            strategies.append(f"i30_warn_{ymd}")
+            rep.mark_low_confidence(f"L5 I30 validation warn on {ymd}")
+    day_rows = resolve_overlaps(day_rows)
+    return trim_overlap_durations(day_rows)
 
+
+def _synthesize_subdaily_day(
+    *,
+    ymd: str,
+    cluster: int,
+    bps: int,
+    daily_p: float,
+    elen: int,
+    templates: list,
+    observed_ts: pd.DataFrame,
+    kg_zone: str,
+    rng: np.random.Generator,
+    strategies: list[str],
+    rep: ImputationReport,
+) -> tuple[pd.DataFrame, str]:
+    """Generate a synthetic wet-day storm via pooled templates or parametric pulse."""
+    pooled = _pool_templates_for_cluster(templates, cluster=cluster, kg_zone=kg_zone)
+    if len(pooled) > len([t for t in templates if t.cluster == cluster]):
+        if "kg_pooled_templates" not in rep.strategies:
+            rep.strategies.append("kg_pooled_templates")
+
+    synth, tag = _select_template_candidate_day(
+        pooled, observed_ts=observed_ts, ymd=ymd, cluster=cluster,
+        bps=bps, daily_p=daily_p, rng=rng, strategies=strategies, rep=rep,
+    )
+    if synth is not None:
+        return synth, tag
+
+    start_min = cluster_median_start(templates, cluster) if templates else _DEFAULT_START_MINUTE
+    synth = generate_parametric_day(
+        yyyymmdd=ymd, cluster=cluster, bps=bps, daily_precip=daily_p, elen=elen, start_minute=start_min,
+    )
+    return synth, f"parametric_pulse_{ymd}"
+
+
+def _impute_single_subdaily_day(
+    day_rows: pd.DataFrame,
+    *,
+    ymd: str,
+    meta_row: pd.Series,
+    needs_fill: pd.Series,
+    templates: list,
+    observed_ts: pd.DataFrame,
+    value_cols: list[str],
+    kg_zone: str,
+    cfg: ImputeConfig,
+    imp_method: str,
+    rng: np.random.Generator,
+    strategies: list[str],
+    ei_results: list[EIValidationResult],
+    rep: ImputationReport,
+) -> pd.DataFrame:
+    """Synthesize and validate missing sub-daily breakpoints for a single wet day."""
+    cluster = int(meta_row.get("CLUSTER", day_rows["CLUSTER"].iloc[0]))
+    bps = int(meta_row.get("BPS", needs_fill.sum()) or needs_fill.sum())
+    daily_p = float(meta_row.get("PRECIP", day_rows["PRECIP"].sum(skipna=True)) or 0.0)
+    elen = int(meta_row.get("ELEN", 1) or 1)
+
+    synth, tag = _synthesize_subdaily_day(
+        ymd=ymd, cluster=cluster, bps=bps, daily_p=daily_p, elen=elen,
+        templates=templates, observed_ts=observed_ts, kg_zone=kg_zone,
+        rng=rng, strategies=strategies, rep=rep,
+    )
+    strategies.append(tag)
+    day_rows = _apply_synth_and_fcs_fallback(
+        day_rows, synth, needs_fill=needs_fill, value_cols=value_cols,
+        ymd=ymd, cfg=cfg, imp_method=imp_method, strategies=strategies, rep=rep,
+    )
+    return _validate_and_trim_day(
+        day_rows, needs_fill=needs_fill, observed_ts=observed_ts,
+        cluster=cluster, ymd=ymd, strategies=strategies, ei_results=ei_results, rep=rep,
+    )
+
+
+def _finalize_subdaily_result(
+    out_parts: list[pd.DataFrame],
+    work: pd.DataFrame,
+    *,
+    value_cols: list[str],
+    n_days: int,
+    strategies: list[str],
+    rep: ImputationReport,
+) -> pd.DataFrame:
+    """Concatenate per-day frames, sanitize defaults, and update L5 report fields."""
     result = pd.concat(out_parts, ignore_index=True) if out_parts else work
     if "DUR" in result.columns:
         result["DUR"] = pd.to_numeric(result["DUR"], errors="coerce").fillna(15.0)
@@ -300,16 +341,87 @@ def impute_phigi_subdaily(
     n_cells = int(result[value_cols].notna().sum().sum()) if value_cols else 0
     rep.n_subdaily_days_imputed += n_days
     rep.n_subdaily_cells_imputed += n_cells
-    if any(s.startswith("storm_template_") for s in strategies) and "storm_template" not in rep.strategies:
-        rep.strategies.append("storm_template")
-    if any(s.startswith("parametric_pulse_") for s in strategies) and "parametric_pulse" not in rep.strategies:
-        rep.strategies.append("parametric_pulse")
-    if any(s.startswith("fcs_fallback_") for s in strategies) and "subdaily_fcs_fallback" not in rep.strategies:
-        rep.strategies.append("subdaily_fcs_fallback")
-    if any(s.startswith("i30_warn_") for s in strategies) and "i30_validation_warn" not in rep.strategies:
-        rep.strategies.append("i30_validation_warn")
-    if any(s.startswith("i30_pass_") for s in strategies) and "i30_k_candidate_pass" not in rep.strategies:
-        rep.strategies.append("i30_k_candidate_pass")
+    for prefix, label in (
+        ("storm_template_", "storm_template"),
+        ("parametric_pulse_", "parametric_pulse"),
+        ("fcs_fallback_", "subdaily_fcs_fallback"),
+        ("i30_warn_", "i30_validation_warn"),
+        ("i30_pass_", "i30_k_candidate_pass"),
+    ):
+        if any(s.startswith(prefix) for s in strategies) and label not in rep.strategies:
+            rep.strategies.append(label)
     if n_days:
         rep.notes.append(f"L5 imputed {n_days} wet-day sub-daily sequences")
+    return result
+
+
+def _prepare_subdaily_context(
+    imp_df: pd.DataFrame,
+    observed_ts: pd.DataFrame,
+    daily_events: pd.DataFrame,
+    cfg: ImputeConfig,
+) -> tuple[pd.DataFrame, pd.DataFrame, list[str], list, str, np.random.Generator]:
+    """Prepare normalized sub-daily working frame, templates, zone, and RNG."""
+    work = imp_df.copy()
+    if "YYYYMMDD" not in work.columns and "DT_1" in work.columns:
+        work["YYYYMMDD"] = pd.to_datetime(work["DT_1"]).dt.strftime("%Y%m%d")
+    value_cols = [c for c in ("DUR", "PRECIP", "HOUR", "MINUTE", "SECOND") if c in work.columns]
+    dates = daily_events.copy()
+    dates["YYYYMMDD"] = dates["YYYYMMDD"].astype(str)
+    templates = extract_day_templates(observed_ts) if value_cols else []
+    kg_zone = load_default_priors().resolve_zone(
+        str(getattr(cfg, "kg", "AUTO")),
+        float(getattr(cfg, "lat", 45.0)),
+        float(getattr(cfg, "lon", 0.0)),
+    )
+    rng = np.random.default_rng(cfg.seed)
+    return work, dates, value_cols, templates, kg_zone, rng
+
+
+def impute_phigi_subdaily(
+    imp_df: pd.DataFrame,
+    *,
+    observed_ts: pd.DataFrame,
+    daily_events: pd.DataFrame,
+    config: ImputeConfig | object,
+    imp_method: str = "midastouch",
+    report: ImputationReport | None = None,
+) -> tuple[pd.DataFrame, list[str], list[EIValidationResult], int]:
+    """L5 orchestrator: template donors → parametric pulse → PyMICE FCS fallback."""
+    from Source.phigi.report import ImputationReport
+
+    rep = report or ImputationReport()
+    if "L5" not in rep.layers_used:
+        rep.layers_used.append("L5")
+
+    cfg = _config_from_any(config)
+    strategies: list[str] = []
+    ei_results: list[EIValidationResult] = []
+    work, dates, value_cols, templates, kg_zone, rng = _prepare_subdaily_context(
+        imp_df, observed_ts, daily_events, cfg
+    )
+    if not value_cols:
+        return work, strategies, ei_results, 0
+
+    n_days = 0
+    out_parts: list[pd.DataFrame] = []
+    for ymd, day_rows in work.groupby(work["YYYYMMDD"].astype(str), sort=False):
+        day_rows = day_rows.copy()
+        needs_fill = day_rows[value_cols].isna().any(axis=1)
+        meta = dates.loc[dates["YYYYMMDD"] == str(ymd)]
+        if not needs_fill.any() or meta.empty:
+            out_parts.append(day_rows)
+            continue
+        day_rows = _impute_single_subdaily_day(
+            day_rows, ymd=str(ymd), meta_row=meta.iloc[0], needs_fill=needs_fill,
+            templates=templates, observed_ts=observed_ts, value_cols=value_cols,
+            kg_zone=kg_zone, cfg=cfg, imp_method=imp_method, rng=rng,
+            strategies=strategies, ei_results=ei_results, rep=rep,
+        )
+        n_days += 1
+        out_parts.append(day_rows)
+
+    result = _finalize_subdaily_result(
+        out_parts, work, value_cols=value_cols, n_days=n_days, strategies=strategies, rep=rep
+    )
     return result, strategies, ei_results, n_days

@@ -65,6 +65,71 @@ def dataframe_to_matrix(
     return np.column_stack(cols), specs
 
 
+def _build_predictor_matrix(
+    matrix: NDArray[np.float64],
+    names: list[str],
+    *,
+    use_quickpred: bool,
+    mincor: float,
+    minpuc: float,
+) -> Any:
+    if use_quickpred and matrix.shape[1] > 1:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return quickpred(
+                matrix,
+                mincor=mincor,
+                minpuc=minpuc,
+                column_names=names,
+            )
+    return make_predictor_matrix(names)
+
+
+def _build_block_methods(
+    names: list[str],
+    specs: list[VariableSpec],
+    where: NDArray[np.bool_],
+    *,
+    partition: str,
+    method_str: str,
+    skip_impute_columns: tuple[str, ...],
+) -> tuple[Any, dict[str, str]]:
+    blocks = make_blocks(names, partition=partition)
+    methods = make_method(
+        names,
+        specs,
+        where,
+        blocks=blocks,
+        method=method_str,
+    )
+    for skip in skip_impute_columns:
+        if skip in methods:
+            methods[skip] = ""
+        j = names.index(skip) if skip in names else -1
+        if j >= 0:
+            where[:, j] = False
+    return blocks, methods
+
+
+def _resolve_plan_method_and_maxit(
+    matrix: NDArray[np.float64],
+    *,
+    imp_method: str,
+    io_cap: int,
+    quick_impute: bool,
+    im_override: str,
+) -> tuple[str, int]:
+    n_complete = int(np.sum(np.all(~np.isnan(matrix), axis=1)))
+    method_str, maxit_cap = resolve_imp_method(
+        imp_method,
+        im_override=im_override,
+        quick_impute=quick_impute,
+    )
+    maxit = adaptive_maxit(n_complete, matrix.shape[0], io_cap)
+    if maxit_cap is not None:
+        maxit = min(maxit, maxit_cap)
+    return method_str, maxit
+
+
 def build_mice_plan(
     df: pd.DataFrame,
     *,
@@ -83,44 +148,18 @@ def build_mice_plan(
     names = list(df.columns)
     matrix, specs = dataframe_to_matrix(df, names)
     where = np.isnan(matrix)
-    n_complete = int(np.sum(np.all(~np.isnan(matrix), axis=1)))
-    method_str, maxit_cap = resolve_imp_method(
-        imp_method,
-        im_override=im_override,
-        quick_impute=quick_impute,
+    method_str, maxit = _resolve_plan_method_and_maxit(
+        matrix, imp_method=imp_method, io_cap=io_cap,
+        quick_impute=quick_impute, im_override=im_override,
     )
-    maxit = adaptive_maxit(n_complete, matrix.shape[0], io_cap)
-    if maxit_cap is not None:
-        maxit = min(maxit, maxit_cap)
-
-    if use_quickpred and matrix.shape[1] > 1:
-        with np.errstate(divide="ignore", invalid="ignore"):
-            pred = quickpred(
-                matrix,
-                mincor=mincor,
-                minpuc=minpuc,
-                column_names=names,
-            )
-    else:
-        pred = make_predictor_matrix(names)
-
-    blocks = make_blocks(names, partition=partition)
-    methods = make_method(
-        names,
-        specs,
-        where,
-        blocks=blocks,
-        method=method_str,
+    pred = _build_predictor_matrix(
+        matrix, names, use_quickpred=use_quickpred, mincor=mincor, minpuc=minpuc
     )
-    for skip in skip_impute_columns:
-        if skip in methods:
-            methods[skip] = ""
-        j = names.index(skip) if skip in names else -1
-        if j >= 0:
-            where[:, j] = False
-
+    blocks, methods = _build_block_methods(
+        names, specs, where,
+        partition=partition, method_str=method_str, skip_impute_columns=skip_impute_columns,
+    )
     post = {**temperature_posts(names), **non_negative_posts(names)}
-
     return {
         "data": matrix,
         "column_names": names,

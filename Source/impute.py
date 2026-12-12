@@ -292,9 +292,20 @@ def impute_by_cluster_two_pass(
     return out
 
 
-def create_cluster_col(in_df: pd.DataFrame, dt_col_name: str, dt_format: str) -> pd.DataFrame:
-    config = get_config()
-    df = in_df.copy()
+def _format_ymd_series(series: pd.Series, dt_format: str) -> pd.Series:
+    """Normalize a date column into ``YYYYMMDD`` strings."""
+    if dt_format != "%Y%m%d":
+        return pd.to_datetime(series, format=dt_format, errors="coerce").dt.strftime("%Y%m%d")
+    return coerce_yyyymmdd_series(series)
+
+
+def _resolve_fill_date_range(
+    df: pd.DataFrame,
+    dt_col_name: str,
+    dt_format: str,
+    config,
+) -> list[str]:
+    """Validate observation span and return the daily ``YYYYMMDD`` fill sequence."""
     dt = pd.to_datetime(df[dt_col_name], format=dt_format, errors="coerce")
     if dt.notna().sum() < 50:
         raise ValueError(
@@ -306,7 +317,6 @@ def create_cluster_col(in_df: pd.DataFrame, dt_col_name: str, dt_format: str) ->
         raise ValueError(
             "Insufficient Data: at least one year of mostly complete data must be present for gap filling."
         )
-
     if str(config.sdt).upper() != "START":
         start = parse_user_datetime(config.sdt, config.dtf1).date()
     if str(config.edt).upper() != "END":
@@ -315,105 +325,112 @@ def create_cluster_col(in_df: pd.DataFrame, dt_col_name: str, dt_format: str) ->
         raise ValueError(
             "Insufficient Data: at least one year of mostly complete data must be present for gap filling."
         )
+    return pd.date_range(start, end, freq="D").strftime("%Y%m%d").tolist()
 
-    fill_seq = pd.date_range(start, end, freq="D").strftime("%Y%m%d").tolist()
+
+def _build_daily_value_matrix(
+    df: pd.DataFrame,
+    dt_col_name: str,
+    dt_format: str,
+    fill_seq: list[str],
+) -> tuple[list[str], object]:
+    """Aggregate numeric columns by day and restrict to clim_year_bounds when set."""
+    numeric_cols = [
+        c for c in df.columns if c != dt_col_name and pd.api.types.is_numeric_dtype(df[c])
+    ]
+    if not numeric_cols:
+        return fill_seq, None
+
+    daily_src = df.assign(_ymd=_format_ymd_series(df[dt_col_name], dt_format))
+    for col in numeric_cols:
+        daily_src[col] = pd.to_numeric(daily_src[col], errors="coerce")
+    daily = (
+        daily_src.groupby("_ymd", as_index=False)[numeric_cols]
+        .mean()
+        .rename(columns={"_ymd": "YYYYMMDD"})
+    )
+    merged = pd.DataFrame({"YYYYMMDD": fill_seq}).merge(daily, on="YYYYMMDD", how="left")
+    sub = merged[numeric_cols].apply(pd.to_numeric, errors="coerce")
+    gran_seq = fill_seq
+    ymin, ymax = clim_year_bounds()
+    if ymin is not None or ymax is not None:
+        yi = pd.to_numeric(merged["YYYYMMDD"].astype(str).str[:4], errors="coerce")
+        lo = ymin if ymin is not None else int(yi.min())
+        hi = ymax if ymax is not None else int(yi.max())
+        clim_m = (yi >= lo) & (yi <= hi)
+        if int(clim_m.sum()) >= 366:
+            gran_seq = merged.loc[clim_m, "YYYYMMDD"].astype(str).tolist()
+            sub = merged.loc[clim_m, numeric_cols].apply(pd.to_numeric, errors="coerce")
+    value_matrix, _ = dataframe_to_matrix(sub, list(sub.columns))
+    return gran_seq, value_matrix
+
+
+def _build_pymice_cluster_table(
+    df: pd.DataFrame,
+    dt_col_name: str,
+    dt_format: str,
+    fill_seq: list[str],
+    config,
+) -> pd.DataFrame:
+    """Select PyMICE cluster granularity and build ``YYYYMMDD`` → CLUSTER table."""
+    from Source.weppcliff_impute.cluster import build_cluster_candidates
+
+    gran_seq, value_matrix = _build_daily_value_matrix(df, dt_col_name, dt_format, fill_seq)
+    gran, _labels = select_cluster_granularity(gran_seq, value_matrix, lat=float(config.lat))
+    cluster_labels = build_cluster_candidates(fill_seq, lat=float(config.lat))[gran]
+    config.impute_granularity = gran
+    return pd.DataFrame({"YYYYMMDD": fill_seq, "CLUSTER": cluster_labels})
+
+
+def _legacy_cluster_vectors(dys: list[str]) -> tuple[list[int], list[int], list[int], list[int]]:
+    """Compute seasonal, monthly, half-monthly, and quarter-monthly cluster vectors."""
+    mns = [int(d[4:6]) for d in dys]
+    qtr = [int(d[6:8]) for d in dys]
+    qtr = [1 if q <= 7 else 4 if q >= 24 else 3 if q >= 16 else 2 if q >= 8 else q for q in qtr]
+    hmn = [2 * m for m in mns]
+    hmn = [h - 1 if q <= 2 else h for h, q in zip(hmn, qtr)]
+    qmn = [2 * h for h in hmn]
+    qmn = [q - 1 if qt == 1 or qt == 3 else q for q, qt in zip(qmn, qtr)]
+    seasons = [((m + 2) % 12) // 3 + 1 for m in mns]
+    return seasons, mns, hmn, qmn
+
+
+def _build_legacy_cluster_table(fill_seq: list[str]) -> pd.DataFrame:
+    """Select finest calendar cluster granularity with >=30 days per bucket."""
+    seasons, mns, hmn, qmn = _legacy_cluster_vectors(fill_seq)
+    min_len_sns = min(len([x for x in seasons if x == u]) for u in set(seasons))
+    min_len_mns = min(len([x for x in mns if x == u]) for u in set(mns))
+    min_len_hmn = min(len([x for x in hmn if x == u]) for u in set(hmn))
+    min_len_qmn = min(len([x for x in qmn if x == u]) for u in set(qmn))
+
+    chosen = seasons
+    if min_len_mns >= 30:
+        chosen = mns
+    if min_len_hmn >= 30:
+        chosen = hmn
+    if min_len_qmn >= 30:
+        chosen = qmn
+    if min_len_sns < 30:
+        chosen = seasons
+    return pd.DataFrame({"YYYYMMDD": fill_seq, "CLUSTER": chosen})
+
+
+def create_cluster_col(in_df: pd.DataFrame, dt_col_name: str, dt_format: str) -> pd.DataFrame:
+    config = get_config()
+    df = in_df.copy()
+    fill_seq = _resolve_fill_date_range(df, dt_col_name, dt_format, config)
 
     if str(config.pm).upper() == "T" and _PYMICE_AVAILABLE:
-        numeric_cols = [
-            c
-            for c in df.columns
-            if c != dt_col_name and pd.api.types.is_numeric_dtype(df[c])
-        ]
-        value_matrix = None
-        if numeric_cols:
-            if dt_format != "%Y%m%d":
-                df_dates = pd.to_datetime(df[dt_col_name], format=dt_format, errors="coerce").dt.strftime(
-                    "%Y%m%d"
-                )
-            else:
-                df_dates = coerce_yyyymmdd_series(df[dt_col_name])
-            daily_src = df.assign(_ymd=df_dates)
-            for col in numeric_cols:
-                daily_src[col] = pd.to_numeric(daily_src[col], errors="coerce")
-            daily = (
-                daily_src.groupby("_ymd", as_index=False)[numeric_cols]
-                .mean()
-                .rename(columns={"_ymd": "YYYYMMDD"})
-            )
-            merged_tmp = pd.DataFrame({"YYYYMMDD": fill_seq}).merge(
-                daily,
-                on="YYYYMMDD",
-                how="left",
-            )
-            sub = merged_tmp[numeric_cols].apply(pd.to_numeric, errors="coerce")
-            gran_seq = fill_seq
-            ymin, ymax = clim_year_bounds()
-            if ymin is not None or ymax is not None:
-                y = merged_tmp["YYYYMMDD"].astype(str).str[:4]
-                yi = pd.to_numeric(y, errors="coerce")
-                lo = ymin if ymin is not None else int(yi.min())
-                hi = ymax if ymax is not None else int(yi.max())
-                clim_m = (yi >= lo) & (yi <= hi)
-                if int(clim_m.sum()) >= 366:
-                    gran_seq = merged_tmp.loc[clim_m, "YYYYMMDD"].astype(str).tolist()
-                    sub = merged_tmp.loc[clim_m, numeric_cols].apply(
-                        pd.to_numeric, errors="coerce"
-                    )
-            value_matrix, _ = dataframe_to_matrix(sub, list(sub.columns))
-        else:
-            gran_seq = fill_seq
-        gran, _labels = select_cluster_granularity(
-            gran_seq,
-            value_matrix,
-            lat=float(config.lat),
-        )
-        from Source.weppcliff_impute.cluster import build_cluster_candidates
-
-        cluster_labels = build_cluster_candidates(fill_seq, lat=float(config.lat))[gran]
-        config.impute_granularity = gran
-        out_df = pd.DataFrame({"YYYYMMDD": fill_seq, "CLUSTER": cluster_labels})
+        out_df = _build_pymice_cluster_table(df, dt_col_name, dt_format, fill_seq, config)
     else:
-        def _cluster_vectors(dys: list[str]):
-            mns = [int(d[4:6]) for d in dys]
-            qtr = [int(d[6:8]) for d in dys]
-            qtr = [1 if q <= 7 else 4 if q >= 24 else 3 if q >= 16 else 2 if q >= 8 else q for q in qtr]
-            hmn = [2 * m for m in mns]
-            hmn = [h - 1 if q <= 2 else h for h, q in zip(hmn, qtr)]
-            qmn = [2 * h for h in hmn]
-            qmn = [q - 1 if qt == 1 or qt == 3 else q for q, qt in zip(qmn, qtr)]
-            seasons = [((m + 2) % 12) // 3 + 1 for m in mns]
-            return seasons, mns, hmn, qmn
-
-        data_seq = fill_seq
-        seasons, mns, hmn, qmn = _cluster_vectors(data_seq)
-        min_len_sns = min(len([x for x in seasons if x == u]) for u in set(seasons))
-        min_len_mns = min(len([x for x in mns if x == u]) for u in set(mns))
-        min_len_hmn = min(len([x for x in hmn if x == u]) for u in set(hmn))
-        min_len_qmn = min(len([x for x in qmn if x == u]) for u in set(qmn))
-
-        seasons_f, mns_f, hmn_f, qmn_f = _cluster_vectors(fill_seq)
-        out_df = pd.DataFrame({"YYYYMMDD": fill_seq, "CLUSTER": seasons_f})
-        if min_len_mns >= 30:
-            out_df = pd.DataFrame({"YYYYMMDD": fill_seq, "CLUSTER": mns_f})
-        if min_len_hmn >= 30:
-            out_df = pd.DataFrame({"YYYYMMDD": fill_seq, "CLUSTER": hmn_f})
-        if min_len_qmn >= 30:
-            out_df = pd.DataFrame({"YYYYMMDD": fill_seq, "CLUSTER": qmn_f})
-        if min_len_sns < 30:
-            out_df = pd.DataFrame({"YYYYMMDD": fill_seq, "CLUSTER": seasons_f})
+        out_df = _build_legacy_cluster_table(fill_seq)
 
     ymd_col = "YYYYMMDD"
-    if dt_format != "%Y%m%d":
-        df[ymd_col] = pd.to_datetime(df[dt_col_name], format=dt_format, errors="coerce").dt.strftime("%Y%m%d")
-    else:
-        df[ymd_col] = coerce_yyyymmdd_series(df[dt_col_name])
-
+    df[ymd_col] = _format_ymd_series(df[dt_col_name], dt_format)
     cluster_lut = out_df[["YYYYMMDD", "CLUSTER"]].astype({"YYYYMMDD": str})
     if df[ymd_col].duplicated(keep=False).any():
-        merge_df = df.merge(cluster_lut, on=ymd_col, how="left")
-    else:
-        merge_df = cluster_lut.merge(df, on=ymd_col, how="left")
-    return merge_df
+        return df.merge(cluster_lut, on=ymd_col, how="left")
+    return cluster_lut.merge(df, on=ymd_col, how="left")
 
 
 def find_missing_precip(in_df: pd.DataFrame) -> pd.DataFrame:
@@ -612,20 +629,14 @@ def fill_data_legacy(
     )
 
 
-def _fill_data_impl(
+def _cluster_initial_slots(
     data: WeppcliffData,
     pcp_ts_in: int,
     dly_ts_in: int,
     dly_ts_out: int,
     pcp_ts_out: int,
-    *,
-    use_phigi: bool,
-) -> WeppcliffData:
-    config = get_config()
-    _station_coords(config, data)
-    if str(config.verb).upper() == "T":
-        print(LR, "Preparing to impute data...", end="")
-
+) -> None:
+    """Attach initial calendar clusters to daily and precip output slots."""
     pcp_in = data.slot_df(pcp_ts_in)
     dly_in = data.slot_df(dly_ts_in)
     pcp_in = pcp_in[pcp_in["DT_1"].notna()].reset_index(drop=True)
@@ -637,13 +648,19 @@ def _fill_data_impl(
         .drop_duplicates("YYYYMMDD")
         .assign(YYYYMMDD=lambda d: coerce_yyyymmdd_series(d["YYYYMMDD"]))
     )
-    pcp_ymd = pd.to_datetime(pcp_in["DT_1"], errors="coerce").dt.strftime("%Y%m%d")
     pcp_cluster_body = pcp_in.copy()
-    pcp_cluster_body["YYYYMMDD"] = pcp_ymd
+    pcp_cluster_body["YYYYMMDD"] = pd.to_datetime(pcp_in["DT_1"], errors="coerce").dt.strftime("%Y%m%d")
     pcp_cluster_body = pcp_cluster_body.merge(day_clusters, on="YYYYMMDD", how="left")
-    pcp_cluster = pcp_cluster_body.dropna(subset=["DT_1", "CLUSTER"]).reset_index(drop=True)
-    data[pcp_ts_out] = pcp_cluster
+    data[pcp_ts_out] = pcp_cluster_body.dropna(subset=["DT_1", "CLUSTER"]).reset_index(drop=True)
 
+
+def _prepare_daily_and_event_frames(
+    data: WeppcliffData,
+    dly_ts_out: int,
+    pcp_ts_out: int,
+    config,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[pd.DataFrame], pd.Series]:
+    """Extract weather/precip frames, split observed storms, and scan missing precip."""
     daily_clustered = data.slot_df(dly_ts_out)
     dly_var_df = _require_columns(
         daily_clustered,
@@ -654,136 +671,143 @@ def _fill_data_impl(
 
     precip_num = pd.to_numeric(dly_pcp_df["PRECIP"], errors="coerce")
     ymd_event = coerce_yyyymmdd_series(daily_clustered["YYYYMMDD"])
-    observed_ymd = getattr(data, "observed_precip_ymd", None)
     dly_var_df["EVENT"] = assign_daily_event(
-        precip_num, ymd_event, observed_ymd
+        precip_num, ymd_event, getattr(data, "observed_precip_ymd", None)
     ).to_numpy()
     dly_pcp_df["BPS"] = pd.to_numeric(dly_pcp_df["BPS"], errors="coerce").fillna(0)
-
     dly_pcp_df["COUNT"] = range(1, len(dly_pcp_df) + 1)
-    total_bps = int(dly_pcp_df["BPS"].sum())
-    pcp_source = data.slot_df(pcp_ts_out).iloc[:total_bps].copy()
-    event_chunks = split_precip_by_daily_bps(pcp_source, dly_pcp_df["BPS"])
 
+    total_bps = int(dly_pcp_df["BPS"].sum())
+    event_chunks = split_precip_by_daily_bps(
+        data.slot_df(pcp_ts_out).iloc[:total_bps].copy(), dly_pcp_df["BPS"]
+    )
     dly_mis_df = dly_var_df.copy()
     dly_mis_df.insert(0, "PRECIP", precip_num.to_numpy())
-    dly_mis_df.insert(0, "YYYYMMDD", coerce_yyyymmdd_series(daily_clustered["YYYYMMDD"]).to_numpy())
+    dly_mis_df.insert(0, "YYYYMMDD", ymd_event.to_numpy())
     dly_mis_df = find_missing_precip(dly_mis_df)
     dly_mis_df["YYYYMMDD"] = coerce_yyyymmdd_series(dly_mis_df["YYYYMMDD"])
     config.fill_dates = dly_mis_df["YYYYMMDD"].tolist()
 
-    dly_var_df = _require_columns(dly_mis_df, _WX_EVENT_COLS, "daily EVENT frame after missing-precip scan")
+    dly_var_df = _require_columns(
+        dly_mis_df, _WX_EVENT_COLS, "daily EVENT frame after missing-precip scan"
+    )
     observed_event = pd.to_numeric(dly_var_df["EVENT"], errors="coerce")
+    return dly_var_df, dly_pcp_df, dly_mis_df, event_chunks, observed_event
 
+
+def _impute_daily_weather_phigi(
+    dly_var_df: pd.DataFrame,
+    ymd: pd.Series,
+    *,
+    config,
+    data: WeppcliffData,
+    dly_ts_out: int,
+    pcp_ts_out: int,
+) -> pd.DataFrame:
+    """Run PHIGI L2 weather types, L3 τ solar, label refresh, and L3 daily posterior."""
+    from Source.phigi.pipeline import (
+        phigi_fit_weather_types,
+        phigi_impute_daily_stage,
+        phigi_impute_solar_stage,
+        phigi_refresh_weather_type_labels,
+        phigi_wire_weather_type_clusters,
+    )
+
+    phigi_fit_weather_types(dly_var_df, ymd, config=config, data=data)
+    dly_var_df = phigi_wire_weather_type_clusters(dly_var_df, ymd, config=config, context="solar")
+
+    solar_df = dly_var_df.iloc[:, :2].copy()
+    solar_df.columns = ["CLUSTER", "SO_RAD"]
+    solar_out = phigi_impute_solar_stage(solar_df, ymd, config=config, data=data)
+    dly_var_df.iloc[:, 1] = solar_out["SO_RAD"].to_numpy()
+
+    dly_var_df = phigi_refresh_weather_type_labels(
+        dly_var_df, ymd, config=config, data=data, dly_ts_out=dly_ts_out, pcp_ts_out=pcp_ts_out
+    )
     if str(config.verb).upper() == "T":
-        print(LR, "Imputing daily solar radiation data...", end="")
-    if use_phigi:
-        from Source.phigi.pipeline import (
-            phigi_fit_weather_types,
-            phigi_impute_daily_stage,
-            phigi_impute_solar_stage,
-            phigi_refresh_weather_type_labels,
-            phigi_wire_weather_type_clusters,
-        )
+        print(LR, "Imputing daily temperature and moisture/wind data...", end="")
+    return phigi_impute_daily_stage(dly_var_df, ymd, config=config, data=data)
 
-        phigi_fit_weather_types(
-            dly_var_df,
-            dly_mis_df["YYYYMMDD"],
-            config=config,
-            data=data,
-        )
-        dly_var_df = phigi_wire_weather_type_clusters(
-            dly_var_df,
-            dly_mis_df["YYYYMMDD"],
-            config=config,
-            context="solar",
-        )
 
-        solar_df = dly_var_df.iloc[:, :2].copy()
-        solar_df.columns = ["CLUSTER", "SO_RAD"]
-        solar_out = phigi_impute_solar_stage(
-            solar_df,
-            dly_mis_df["YYYYMMDD"],
-            config=config,
-            data=data,
-        )
-        dly_var_df.iloc[:, 1] = solar_out["SO_RAD"].to_numpy()
-
-        dly_var_df = phigi_refresh_weather_type_labels(
-            dly_var_df,
-            dly_mis_df["YYYYMMDD"],
-            config=config,
-            data=data,
-            dly_ts_out=dly_ts_out,
-            pcp_ts_out=pcp_ts_out,
-        )
-
+def _impute_daily_weather_legacy(
+    dly_var_df: pd.DataFrame,
+    ymd_all: pd.Series,
+    *,
+    config,
+    data: WeppcliffData,
+) -> pd.DataFrame:
+    """Run staged legacy PyMICE / mean-fill daily weather imputation."""
+    dly_var_df.iloc[:, :2] = impute_by_cluster_two_pass(
+        dly_var_df.iloc[:, :2], "midastouch", ymd_all, data=data
+    )
+    if str(config.verb).upper() == "T":
+        print(LR, "Imputing daily max/min temperature data...", end="")
+    dly_var_df.iloc[:, :4] = impute_by_cluster_two_pass(
+        dly_var_df.iloc[:, :4], "midastouch", ymd_all, data=data
+    )
+    implausible = dly_var_df.index[dly_var_df["MIN_TEMP"] >= dly_var_df["MAX_TEMP"]]
+    counter = 0
+    while len(implausible) > 0 and counter < 10:
+        counter += 1
         if str(config.verb).upper() == "T":
-            print(LR, "Imputing daily temperature and moisture/wind data...", end="")
-        dly_var_df = phigi_impute_daily_stage(
-            dly_var_df,
-            dly_mis_df["YYYYMMDD"],
-            config=config,
-            data=data,
-        )
-    else:
-        ymd_all = dly_mis_df["YYYYMMDD"]
-        dly_var_df.iloc[:, :2] = impute_by_cluster_two_pass(
-            dly_var_df.iloc[:, :2], "midastouch", ymd_all, data=data
-        )
-
-        if str(config.verb).upper() == "T":
-            print(LR, "Imputing daily max/min temperature data...", end="")
+            print(LR, "Reimputing implausible temperature data...", end="")
+        dly_var_df.loc[implausible, "MIN_TEMP"] = np.nan
         dly_var_df.iloc[:, :4] = impute_by_cluster_two_pass(
             dly_var_df.iloc[:, :4], "midastouch", ymd_all, data=data
         )
         implausible = dly_var_df.index[dly_var_df["MIN_TEMP"] >= dly_var_df["MAX_TEMP"]]
-        counter = 0
-        while len(implausible) > 0 and counter < 10:
-            counter += 1
-            if str(config.verb).upper() == "T":
-                print(LR, "Reimputing implausible temperature data...", end="")
-            dly_var_df.loc[implausible, "MIN_TEMP"] = np.nan
-            dly_var_df.iloc[:, :4] = impute_by_cluster_two_pass(
-                dly_var_df.iloc[:, :4], "midastouch", ymd_all, data=data
-            )
-            implausible = dly_var_df.index[dly_var_df["MIN_TEMP"] >= dly_var_df["MAX_TEMP"]]
-        if len(implausible) > 0:
-            dly_var_df.loc[implausible, "MIN_TEMP"] = dly_var_df.loc[implausible, "MAX_TEMP"]
+    if len(implausible) > 0:
+        dly_var_df.loc[implausible, "MIN_TEMP"] = dly_var_df.loc[implausible, "MAX_TEMP"]
 
-        if str(config.verb).upper() == "T":
-            print(LR, "Imputing daily dew point temperature and wind data...", end="")
-        # R imputes [,1:7] (weather only); EVENT is filled later with cart.
-        dly_var_df.iloc[:, :7] = impute_by_cluster_two_pass(
-            dly_var_df.iloc[:, :7], "midastouch", ymd_all, data=data
-        )
+    if str(config.verb).upper() == "T":
+        print(LR, "Imputing daily dew point temperature and wind data...", end="")
+    # R imputes [,1:7] (weather only); EVENT is filled later with cart.
+    dly_var_df.iloc[:, :7] = impute_by_cluster_two_pass(
+        dly_var_df.iloc[:, :7], "midastouch", ymd_all, data=data
+    )
+    return dly_var_df
 
+
+def _impute_daily_event_flag(
+    dly_var_df: pd.DataFrame,
+    dly_pcp_df: pd.DataFrame,
+    ymd: pd.Series,
+    *,
+    observed_event: pd.Series,
+    config,
+    data: WeppcliffData,
+    use_phigi: bool,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Impute daily precipitation EVENT indicator and binarize against observed values."""
     if str(config.verb).upper() == "T":
         print(LR, "Imputing daily precipitation event data...", end="")
     if use_phigi:
         from Source.phigi.pipeline import phigi_impute_precip_stage
 
         dly_var_df, dly_pcp_df = phigi_impute_precip_stage(
-            dly_var_df,
-            dly_pcp_df,
-            dly_mis_df["YYYYMMDD"],
-            config=config,
-            data=data,
+            dly_var_df, dly_pcp_df, ymd, config=config, data=data
         )
     else:
         event_frame = dly_var_df.copy()
-        event_frame["MONTH"] = (
-            coerce_yyyymmdd_series(dly_mis_df["YYYYMMDD"]).str[4:6].astype(int)
-        )
-        event_frame = impute_by_cluster_two_pass(
-            event_frame, "cart", dly_mis_df["YYYYMMDD"], data=data
-        )
+        event_frame["MONTH"] = coerce_yyyymmdd_series(ymd).str[4:6].astype(int)
+        event_frame = impute_by_cluster_two_pass(event_frame, "cart", ymd, data=data)
         dly_var_df["EVENT"] = event_frame["EVENT"]
 
     dly_var_df["EVENT"] = binarize_filled_event(dly_var_df["EVENT"], observed_event)
+    return dly_var_df, dly_pcp_df
+
+
+def _build_filtered_event_table(
+    dly_var_df: pd.DataFrame,
+    dly_pcp_df: pd.DataFrame,
+    daily_clustered: pd.DataFrame,
+    *,
+    config,
+    use_phigi: bool,
+) -> tuple[pd.DataFrame, pd.Series, pd.Series, pd.DataFrame]:
+    """Assemble wet-day event rows with PHIGI/calendar clusters and complete predictors."""
     event_mask = pd.to_numeric(dly_var_df["EVENT"], errors="coerce") == 1
-    daily_clustered = data.slot_df(dly_ts_out)
-    dly_eve_df, event_dates, cluster_events, dly_eve_con_df = assemble_event_table(
+    dly_eve_df, _event_dates, cluster_events, dly_eve_con_df = assemble_event_table(
         dly_var_df, dly_pcp_df, daily_clustered, event_mask
     )
     if use_phigi and getattr(config, "phigi_cluster_lut", None) is not None:
@@ -797,7 +821,19 @@ def _fill_data_impl(
     event_dates = coerce_yyyymmdd_series(dly_eve_df["YYYYMMDD"]).reset_index(drop=True)
     dly_eve_con_df = dly_eve_con_df.loc[keep_events.to_numpy()].reset_index(drop=True)
     cluster_events = pd.to_numeric(dly_eve_df["CLUSTER"], errors="coerce")
+    return dly_eve_df, event_dates, cluster_events, dly_eve_con_df
 
+
+def _impute_event_characteristics(
+    dly_eve_df: pd.DataFrame,
+    event_dates: pd.Series,
+    dly_eve_con_df: pd.DataFrame,
+    *,
+    config,
+    data: WeppcliffData,
+    use_phigi: bool,
+) -> tuple[pd.DataFrame, list[int]]:
+    """Impute wet-day BPS, ELEN, and PRECIP and align empty-storm BPS counts."""
     if str(config.verb).upper() == "T":
         print(LR, "Imputing daily event characteristics data...", end="")
     if dly_eve_df.empty:
@@ -806,16 +842,12 @@ def _fill_data_impl(
         from Source.phigi.pipeline import phigi_impute_wet_events
 
         dly_imp_df = attach_event_dates(
-            phigi_impute_wet_events(dly_eve_df, config=config),
-            event_dates,
+            phigi_impute_wet_events(dly_eve_df, config=config), event_dates
         )
     else:
         eve_fil = dly_eve_df.drop(columns=["YYYYMMDD"], errors="ignore")
         dly_imp_df = attach_event_dates(
-            impute_by_cluster_two_pass(
-                eve_fil, "midastouch", event_dates, data=data
-            ),
-            event_dates,
+            impute_by_cluster_two_pass(eve_fil, "midastouch", event_dates, data=data), event_dates
         )
 
     missing_pcp = [c for c in ("BPS", "ELEN", "PRECIP") if c not in dly_imp_df.columns]
@@ -833,7 +865,17 @@ def _fill_data_impl(
     if empty_days:
         # R sizes empty storms from post-impute BPS, not the pre-impute NA.
         dly_pcp_out["BPS"] = aligned_empty_storm_bps(dly_pcp_out["BPS"], empty_days)
+    return dly_pcp_out, empty_days
 
+
+def _write_daily_output_slot(
+    data: WeppcliffData,
+    dly_ts_out: int,
+    dly_mis_df: pd.DataFrame,
+    dly_var_df: pd.DataFrame,
+    dly_pcp_out: pd.DataFrame,
+) -> None:
+    """Write reordered daily weather + precip table to ``data[dly_ts_out]``."""
     # Match R column reorder: dly.var.df[,c(4:2, 6, 7, 5)]
     dly_var_out = pd.DataFrame({
         "YYYYMMDD": coerce_yyyymmdd_series(dly_mis_df["YYYYMMDD"]),
@@ -844,11 +886,25 @@ def _fill_data_impl(
         "W_DIR": dly_var_df["W_DIR"].to_numpy(),
         "DP_TEMP": dly_var_df["DP_TEMP"].to_numpy(),
     })
-    dly_out_df = pd.merge(dly_var_out, dly_pcp_out, on="YYYYMMDD", how="left")
-    data[dly_ts_out] = dly_out_df
+    data[dly_ts_out] = pd.merge(dly_var_out, dly_pcp_out, on="YYYYMMDD", how="left")
 
+
+def _build_pcp_ts_frame(
+    data: WeppcliffData,
+    pcp_ts_out: int,
+    event_chunks: list[pd.DataFrame],
+    n_events: int,
+    dly_pcp_out: pd.DataFrame,
+    event_dates: pd.Series,
+    cluster_events: pd.Series,
+    empty_days: list[int],
+    *,
+    config,
+    use_phigi: bool,
+) -> pd.DataFrame:
+    """Combine observed event chunks with placeholder rows for newly imputed storms."""
     fil_ts_list = assign_existing_event_timeseries(
-        event_chunks, n_events=len(dly_eve_df), empty_days=empty_days
+        event_chunks, n_events=n_events, empty_days=empty_days
     )
     if empty_days:
         template = data.slot_df(pcp_ts_out)
@@ -869,20 +925,24 @@ def _fill_data_impl(
     ordered = [fil_ts_list[k] for k in sorted(fil_ts_list.keys())]
     pcp_ts_df = pd.concat(ordered, ignore_index=True) if ordered else data.slot_df(pcp_ts_out)
     pcp_ts_df = coerce_precip_ts_numeric(pcp_ts_df)
-
     pcp_ts_df["YYYYMMDD"] = coerce_yyyymmdd_series(pcp_ts_df["YYYYMMDD"])
     if use_phigi and getattr(config, "phigi_cluster_lut", None) is not None:
         from Source.phigi.pipeline import merge_phigi_clusters
 
-        pcp_ts_df["YYYYMMDD"] = coerce_yyyymmdd_series(pcp_ts_df["YYYYMMDD"])
         pcp_ts_df = merge_phigi_clusters(pcp_ts_df, config=config, date_col="YYYYMMDD")
     else:
-        drop_cols = [c for c in ["CLUSTER"] if c in pcp_ts_df.columns]
         pcp_ts_df = create_cluster_col(
-            pcp_ts_df.drop(columns=drop_cols, errors="ignore"), "YYYYMMDD", "%Y%m%d"
+            pcp_ts_df.drop(columns=["CLUSTER"], errors="ignore"), "YYYYMMDD", "%Y%m%d"
         )
-    pcp_ts_df = pcp_ts_df.dropna(subset=["DT_1"]).reset_index(drop=True)
+    return pcp_ts_df.dropna(subset=["DT_1"]).reset_index(drop=True)
 
+
+def _prepare_imp_ts_and_events(
+    pcp_ts_df: pd.DataFrame,
+    dly_pcp_out: pd.DataFrame,
+    cluster_events: pd.Series,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Build observed_ts, sub-daily imputation frame, and aligned daily_events."""
     observed_ts = pcp_ts_df.dropna(subset=["PRECIP", "DUR", "DT_1"]).copy()
     datetimes = pd.to_datetime(pcp_ts_df["DT_1"]).dt.strftime("%Y-%m-%d %H:%M:%S")
     imp_ts_df = pcp_ts_df[["CLUSTER", "DUR", "PRECIP", "YYYYMMDD"]].copy()
@@ -893,43 +953,92 @@ def _fill_data_impl(
     imp_ts_df = coerce_precip_ts_numeric(imp_ts_df)
     imp_ts_df.loc[pcp_ts_df["PRECIP"].isna(), ["DUR", "PRECIP", "HOUR", "MINUTE", "SECOND"]] = np.nan
 
-    use_storm_template = (
-        str(config.pm).upper() == "T"
-        and str(config.st).upper() == "T"
-        and _PYMICE_AVAILABLE
-    )
-    if str(config.verb).upper() == "T":
-        print(LR, "Imputing precipitation time series...", end="")
-
     daily_events = dly_pcp_out.copy()
     daily_events["YYYYMMDD"] = coerce_yyyymmdd_series(daily_events["YYYYMMDD"])
     daily_events["CLUSTER"] = cluster_events.reset_index(drop=True).values[: len(daily_events)]
     daily_events["BPS"] = pd.to_numeric(daily_events["BPS"], errors="coerce").fillna(1).astype(int)
     daily_events["ELEN"] = pd.to_numeric(daily_events["ELEN"], errors="coerce").fillna(1).astype(int)
     daily_events["PRECIP"] = pd.to_numeric(daily_events["PRECIP"], errors="coerce").fillna(0.0)
+    return observed_ts, imp_ts_df, daily_events
+
+
+def _reconstruct_legacy_subdaily_times(
+    imp_ts_df: pd.DataFrame,
+    pcp_ts_df: pd.DataFrame,
+    *,
+    config,
+    data: WeppcliffData,
+) -> pd.DataFrame:
+    """Fill sub-daily breakpoints via cluster imputation and reconstruct DT_1."""
+    observed_mask = pcp_ts_df["PRECIP"].notna().to_numpy()
+    observed_dt = pd.to_datetime(pcp_ts_df["DT_1"], errors="coerce")
+    row_df = imp_ts_df.drop(columns=["DT_1", "YYYYMMDD"], errors="ignore")
+    row_df = impute_by_cluster(row_df, "midastouch", data=data)
+    for col in row_df.columns:
+        imp_ts_df[col] = row_df[col].to_numpy()
+
+    ymd = coerce_yyyymmdd_series(pcp_ts_df["YYYYMMDD"]).to_numpy(dtype=str)
+    from_dt = observed_dt.dt.strftime("%Y%m%d").fillna("").to_numpy(dtype=str)
+    ymd_ok = np.array([len(str(x)) == 8 and str(x).isdigit() for x in ymd], dtype=bool)
+    ymd = np.where(ymd_ok, ymd, from_dt)
+    ymd = np.array(
+        [x if len(str(x)) == 8 and str(x).isdigit() else "19700101" for x in ymd], dtype=str
+    )
+    hour = pd.to_numeric(imp_ts_df["HOUR"], errors="coerce").fillna(0).clip(0, 23).astype(int).to_numpy()
+    minute = pd.to_numeric(imp_ts_df["MINUTE"], errors="coerce").fillna(0).clip(0, 59).astype(int).to_numpy()
+    second = pd.to_numeric(imp_ts_df["SECOND"], errors="coerce").fillna(0).clip(0, 59).astype(int).to_numpy()
+    stamp = [f"{d} {int(h):02d}:{int(m):02d}:{int(s):02d}" for d, h, m, s in zip(ymd, hour, minute, second)]
+    new_dt = pd.to_datetime(stamp, format="%Y%m%d %H:%M:%S", errors="coerce").to_numpy()
+    obs_np = observed_dt.to_numpy()
+    missing = pd.isna(new_dt)
+    if missing.any():
+        new_dt = new_dt.copy()
+        new_dt[missing] = obs_np[missing]
+    if len(new_dt) == len(observed_mask):
+        new_dt = new_dt.copy()
+        keep_obs = observed_mask & pd.notna(obs_np)
+        new_dt[keep_obs] = obs_np[keep_obs]
+    imp_ts_df["DT_1"] = new_dt
+    if str(config.verb).upper() == "T":
+        print(LR, "Recomputing overlapped precipitation events...", end="")
+    # R combines equal timestamps and trims DUR. Do not retime observed storms.
+    imp_ts_df = combine_duplicate_precip_times(imp_ts_df)
+    return trim_overlap_durations(imp_ts_df)
+
+
+def _impute_subdaily_timeseries(
+    imp_ts_df: pd.DataFrame,
+    pcp_ts_df: pd.DataFrame,
+    observed_ts: pd.DataFrame,
+    daily_events: pd.DataFrame,
+    *,
+    config,
+    data: WeppcliffData,
+    use_phigi: bool,
+) -> pd.DataFrame:
+    """Dispatch sub-daily breakpoint imputation to PHIGI, storm template, or legacy."""
+    use_storm_template = (
+        str(config.pm).upper() == "T" and str(config.st).upper() == "T" and _PYMICE_AVAILABLE
+    )
+    if str(config.verb).upper() == "T":
+        print(LR, "Imputing precipitation time series...", end="")
 
     if use_phigi:
         from Source.phigi.pipeline import phigi_impute_subdaily_stage
 
         imp_ts_df, _, ei_results = phigi_impute_subdaily_stage(
-            imp_ts_df,
-            observed_ts=observed_ts,
-            daily_events=daily_events,
-            config=config,
-            imp_method="midastouch",
+            imp_ts_df, observed_ts=observed_ts, daily_events=daily_events, config=config, imp_method="midastouch"
         )
         if str(config.verb).upper() == "T" and ei_results:
             for ei in ei_results:
                 if not ei.passed:
                     for line in ei.summary_lines():
                         print(LR, line, end="")
-    elif use_storm_template:
+        return imp_ts_df
+
+    if use_storm_template:
         imp_ts_df, sub_report, ei_results = _pymice_impute_subdaily(
-            imp_ts_df,
-            observed_ts=observed_ts,
-            daily_events=daily_events,
-            config=config,
-            imp_method="midastouch",
+            imp_ts_df, observed_ts=observed_ts, daily_events=daily_events, config=config, imp_method="midastouch"
         )
         if str(config.verb).upper() == "T":
             print(LR, _format_impute_report(sub_report).replace("\n", LR), end="")
@@ -937,46 +1046,21 @@ def _fill_data_impl(
                 if not ei.passed:
                     for line in ei.summary_lines():
                         print(LR, line, end="")
-    else:
-        observed_mask = pcp_ts_df["PRECIP"].notna().to_numpy()
-        observed_dt = pd.to_datetime(pcp_ts_df["DT_1"], errors="coerce")
-        row_df = imp_ts_df.drop(columns=["DT_1", "YYYYMMDD"], errors="ignore")
-        row_df = impute_by_cluster(row_df, "midastouch", data=data)
-        for col in row_df.columns:
-            imp_ts_df[col] = row_df[col].to_numpy()
-        ymd = coerce_yyyymmdd_series(pcp_ts_df["YYYYMMDD"]).to_numpy(dtype=str)
-        from_dt = observed_dt.dt.strftime("%Y%m%d").fillna("").to_numpy(dtype=str)
-        ymd_ok = np.array([len(str(x)) == 8 and str(x).isdigit() for x in ymd], dtype=bool)
-        ymd = np.where(ymd_ok, ymd, from_dt)
-        ymd = np.array(
-            [x if len(str(x)) == 8 and str(x).isdigit() else "19700101" for x in ymd],
-            dtype=str,
-        )
-        hour = pd.to_numeric(imp_ts_df["HOUR"], errors="coerce").fillna(0).clip(0, 23).astype(int).to_numpy()
-        minute = pd.to_numeric(imp_ts_df["MINUTE"], errors="coerce").fillna(0).clip(0, 59).astype(int).to_numpy()
-        second = pd.to_numeric(imp_ts_df["SECOND"], errors="coerce").fillna(0).clip(0, 59).astype(int).to_numpy()
-        stamp = [
-            f"{d} {int(h):02d}:{int(m):02d}:{int(s):02d}"
-            for d, h, m, s in zip(ymd, hour, minute, second)
-        ]
-        reconstructed = pd.to_datetime(stamp, format="%Y%m%d %H:%M:%S", errors="coerce")
-        new_dt = reconstructed.to_numpy()
-        obs_np = observed_dt.to_numpy()
-        missing = pd.isna(new_dt)
-        if missing.any():
-            new_dt = new_dt.copy()
-            new_dt[missing] = obs_np[missing]
-        if len(new_dt) == len(observed_mask):
-            new_dt = new_dt.copy()
-            keep_obs = observed_mask & pd.notna(obs_np)
-            new_dt[keep_obs] = obs_np[keep_obs]
-        imp_ts_df["DT_1"] = new_dt
-        if str(config.verb).upper() == "T":
-            print(LR, "Recomputing overlapped precipitation events...", end="")
-        # R combines equal timestamps and trims DUR. Do not retime observed storms.
-        imp_ts_df = combine_duplicate_precip_times(imp_ts_df)
-        imp_ts_df = trim_overlap_durations(imp_ts_df)
+        return imp_ts_df
 
+    return _reconstruct_legacy_subdaily_times(imp_ts_df, pcp_ts_df, config=config, data=data)
+
+
+def _finalize_filled_outputs(
+    data: WeppcliffData,
+    dly_ts_out: int,
+    pcp_ts_out: int,
+    imp_ts_df: pd.DataFrame,
+    *,
+    config,
+    use_phigi: bool,
+) -> WeppcliffData:
+    """Compute antecedent/cumulative times, daily precip totals, and L6 report."""
     keep_ts = [c for c in ("DT_1", "CLUSTER", "DUR", "PRECIP") if c in imp_ts_df.columns]
     imp_ts_df = imp_ts_df[keep_ts]
     pcp_out = imp_ts_df[["DT_1", "DUR", "PRECIP"]].copy()
@@ -992,16 +1076,12 @@ def _fill_data_impl(
     if str(config.verb).upper() == "T":
         print(LR, "Recomputing daily precipitation amounts...", end="")
     dly_out = data.slot_df(dly_ts_out)
-    dly_out["BPS"] = dly_out["BPS"].fillna(0)
-    dly_out["ELEN"] = dly_out["ELEN"].fillna(0)
-    dly_out["PRECIP"] = dly_out["PRECIP"].fillna(0)
+    for col in ("BPS", "ELEN", "PRECIP"):
+        dly_out[col] = dly_out[col].fillna(0)
     e_row = dly_out["BPS"].cumsum().astype(int).tolist()
     s_row = [1] + [e + 1 for e in e_row[:-1]]
-    i_pcp = []
     pvals = pcp_out["PRECIP"].values
-    for s, e in zip(s_row, e_row):
-        i_pcp.append(float(np.nansum(pvals[s - 1:e])))
-    dly_out["PRECIP"] = i_pcp
+    dly_out["PRECIP"] = [float(np.nansum(pvals[s - 1:e])) for s, e in zip(s_row, e_row)]
     data[dly_ts_out] = dly_out
 
     if str(config.verb).upper() == "T":
@@ -1011,3 +1091,73 @@ def _fill_data_impl(
 
         finalize_phigi_gap_fill(config)
     return data
+
+
+def _impute_daily_weather(
+    dly_var_df: pd.DataFrame,
+    ymd: pd.Series,
+    *,
+    config,
+    data: WeppcliffData,
+    dly_ts_out: int,
+    pcp_ts_out: int,
+    use_phigi: bool,
+) -> pd.DataFrame:
+    """Dispatch daily solar, temperature, moisture, and wind imputation."""
+    if str(config.verb).upper() == "T":
+        print(LR, "Imputing daily solar radiation data...", end="")
+    if use_phigi:
+        return _impute_daily_weather_phigi(
+            dly_var_df, ymd, config=config, data=data, dly_ts_out=dly_ts_out, pcp_ts_out=pcp_ts_out
+        )
+    return _impute_daily_weather_legacy(dly_var_df, ymd, config=config, data=data)
+
+
+def _fill_data_impl(
+    data: WeppcliffData,
+    pcp_ts_in: int,
+    dly_ts_in: int,
+    dly_ts_out: int,
+    pcp_ts_out: int,
+    *,
+    use_phigi: bool,
+) -> WeppcliffData:
+    config = get_config()
+    _station_coords(config, data)
+    if str(config.verb).upper() == "T":
+        print(LR, "Preparing to impute data...", end="")
+
+    _cluster_initial_slots(data, pcp_ts_in, dly_ts_in, dly_ts_out, pcp_ts_out)
+    dly_var_df, dly_pcp_df, dly_mis_df, event_chunks, observed_event = (
+        _prepare_daily_and_event_frames(data, dly_ts_out, pcp_ts_out, config)
+    )
+    ymd = dly_mis_df["YYYYMMDD"]
+    dly_var_df = _impute_daily_weather(
+        dly_var_df, ymd, config=config, data=data,
+        dly_ts_out=dly_ts_out, pcp_ts_out=pcp_ts_out, use_phigi=use_phigi,
+    )
+    dly_var_df, dly_pcp_df = _impute_daily_event_flag(
+        dly_var_df, dly_pcp_df, ymd, observed_event=observed_event,
+        config=config, data=data, use_phigi=use_phigi,
+    )
+    dly_eve_df, event_dates, cluster_events, dly_eve_con_df = _build_filtered_event_table(
+        dly_var_df, dly_pcp_df, data.slot_df(dly_ts_out), config=config, use_phigi=use_phigi
+    )
+    dly_pcp_out, empty_days = _impute_event_characteristics(
+        dly_eve_df, event_dates, dly_eve_con_df, config=config, data=data, use_phigi=use_phigi
+    )
+    _write_daily_output_slot(data, dly_ts_out, dly_mis_df, dly_var_df, dly_pcp_out)
+
+    pcp_ts_df = _build_pcp_ts_frame(
+        data, pcp_ts_out, event_chunks, len(dly_eve_df), dly_pcp_out,
+        event_dates, cluster_events, empty_days, config=config, use_phigi=use_phigi,
+    )
+    observed_ts, imp_ts_df, daily_events = _prepare_imp_ts_and_events(
+        pcp_ts_df, dly_pcp_out, cluster_events
+    )
+    imp_ts_df = _impute_subdaily_timeseries(
+        imp_ts_df, pcp_ts_df, observed_ts, daily_events, config=config, data=data, use_phigi=use_phigi
+    )
+    return _finalize_filled_outputs(
+        data, dly_ts_out, pcp_ts_out, imp_ts_df, config=config, use_phigi=use_phigi
+    )

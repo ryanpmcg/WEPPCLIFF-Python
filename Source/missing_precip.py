@@ -181,6 +181,93 @@ def _zero_is_unusual(
     return pw > occurrence or ph < alpha
 
 
+def _split_climatology_window(
+    monthly: pd.DataFrame,
+    clim_year_min: int | None,
+    clim_year_max: int | None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    if clim_year_min is None and clim_year_max is None:
+        return monthly, monthly.iloc[0:0]
+    ymin = clim_year_min if clim_year_min is not None else int(monthly["YEAR"].min())
+    ymax = clim_year_max if clim_year_max is not None else int(monthly["YEAR"].max())
+    in_clim = (monthly["YEAR"] >= ymin) & (monthly["YEAR"] <= ymax)
+    clim = monthly.loc[in_clim].reset_index(drop=True)
+    extra = monthly.loc[~in_clim].reset_index(drop=True)
+    if clim.empty:
+        return monthly, monthly.iloc[0:0]
+    return clim, extra
+
+
+def _compute_month_climatology(
+    clim: pd.DataFrame,
+    *,
+    alpha: float,
+    occurrence: float,
+) -> tuple[dict[int, float], dict[int, float], set[int]]:
+    p_zero: dict[int, float] = {}
+    p_wet: dict[int, float] = {}
+    dry_calendar: set[int] = set()
+    by_moy = {
+        int(m): g["EVENT"].to_numpy(dtype=np.float64) for m, g in clim.groupby("MOY")
+    }
+    for moy, counts in by_moy.items():
+        pos = counts[np.isfinite(counts) & (counts > 0)]
+        p_wet[int(moy)] = occurrence_p_wet(counts)
+        p_zero[int(moy)] = poisson_gamma_p_zero(pos)
+        if _is_dry_calendar_month(counts, alpha=alpha, occurrence=occurrence):
+            dry_calendar.add(int(moy))
+    return p_zero, p_wet, dry_calendar
+
+
+def _find_unusual_months(
+    monthly: pd.DataFrame,
+    clim: pd.DataFrame,
+    p_wet: dict[int, float],
+    *,
+    alpha: float,
+    occurrence: float,
+) -> tuple[list[int], set[int]]:
+    unusual: list[int] = []
+    unusual_set: set[int] = set()
+    for _, row in monthly.iterrows():
+        evt = float(row["EVENT"])
+        if np.isfinite(evt) and evt > 0:
+            continue
+        moy = int(row["MOY"])
+        year = int(row["YEAR"])
+        ym = int(row["YYYYMM"])
+        if np.isfinite(evt) and evt <= 0:
+            others = clim.loc[
+                (clim["MOY"] == moy) & (clim["YEAR"] != year), "EVENT"
+            ].to_numpy(dtype=np.float64)
+            if _zero_is_unusual(others, alpha=alpha, occurrence=occurrence):
+                unusual.append(ym)
+                unusual_set.add(ym)
+            continue
+        if p_wet.get(moy, 0.5) > occurrence:
+            unusual.append(ym)
+            unusual_set.add(ym)
+    return unusual, unusual_set
+
+
+def _classify_zero_streaks(
+    part: pd.DataFrame,
+    unusual_set: set[int],
+    expected: int,
+) -> tuple[list[int], list[int]]:
+    missing_part: list[int] = []
+    dry_part: list[int] = []
+    if part.empty:
+        return missing_part, dry_part
+    for streak in _zero_streaks(part):
+        is_gap = any(ym in unusual_set for ym in streak) or len(streak) > expected
+        if is_gap:
+            missing_part.extend(streak)
+        else:
+            dry_part.extend(streak)
+    return missing_part, dry_part
+
+
 def detect_missing_precip_months(
     yyyymmdd: NDArray[np.str_] | pd.Series | list,
     event: NDArray[np.float64] | pd.Series,
@@ -204,70 +291,17 @@ def detect_missing_precip_months(
     if monthly.empty:
         return MissingPrecipScan()
 
-    if clim_year_min is None and clim_year_max is None:
-        clim = monthly
-        extra = monthly.iloc[0:0]
-    else:
-        ymin = clim_year_min if clim_year_min is not None else int(monthly["YEAR"].min())
-        ymax = clim_year_max if clim_year_max is not None else int(monthly["YEAR"].max())
-        in_clim = (monthly["YEAR"] >= ymin) & (monthly["YEAR"] <= ymax)
-        clim = monthly.loc[in_clim].reset_index(drop=True)
-        extra = monthly.loc[~in_clim].reset_index(drop=True)
-        if clim.empty:
-            clim = monthly
-            extra = monthly.iloc[0:0]
-
-    p_zero: dict[int, float] = {}
-    p_wet: dict[int, float] = {}
-    dry_calendar: set[int] = set()
-    by_moy = {
-        int(m): g["EVENT"].to_numpy(dtype=np.float64) for m, g in clim.groupby("MOY")
-    }
-    for moy, counts in by_moy.items():
-        pos = counts[np.isfinite(counts) & (counts > 0)]
-        p_wet[int(moy)] = occurrence_p_wet(counts)
-        p_zero[int(moy)] = poisson_gamma_p_zero(pos)
-        if _is_dry_calendar_month(counts, alpha=alpha, occurrence=occurrence):
-            dry_calendar.add(int(moy))
-
+    clim, extra = _split_climatology_window(monthly, clim_year_min, clim_year_max)
+    p_zero, p_wet, dry_calendar = _compute_month_climatology(
+        clim, alpha=alpha, occurrence=occurrence
+    )
     expected = expected_dry_season_run(dry_calendar)
+    unusual, unusual_set = _find_unusual_months(
+        monthly, clim, p_wet, alpha=alpha, occurrence=occurrence
+    )
 
-    unusual: list[int] = []
-    unusual_set: set[int] = set()
-    for _, row in monthly.iterrows():
-        evt = float(row["EVENT"])
-        moy = int(row["MOY"])
-        year = int(row["YEAR"])
-        ym = int(row["YYYYMM"])
-        others = clim.loc[
-            (clim["MOY"] == moy) & (clim["YEAR"] != year), "EVENT"
-        ].to_numpy(dtype=np.float64)
-        if np.isfinite(evt) and evt > 0:
-            continue
-        if np.isfinite(evt) and evt <= 0:
-            if _zero_is_unusual(others, alpha=alpha, occurrence=occurrence):
-                unusual.append(ym)
-                unusual_set.add(ym)
-            continue
-        if p_wet.get(moy, 0.5) > occurrence:
-            unusual.append(ym)
-            unusual_set.add(ym)
-
-    def _streak_flags(part: pd.DataFrame) -> tuple[list[int], list[int]]:
-        missing_part: list[int] = []
-        dry_part: list[int] = []
-        if part.empty:
-            return missing_part, dry_part
-        for streak in _zero_streaks(part):
-            is_gap = any(ym in unusual_set for ym in streak) or len(streak) > expected
-            if is_gap:
-                missing_part.extend(streak)
-            else:
-                dry_part.extend(streak)
-        return missing_part, dry_part
-
-    missing, force_dry = _streak_flags(clim)
-    extra_missing, extra_dry = _streak_flags(extra)
+    missing, force_dry = _classify_zero_streaks(clim, unusual_set, expected)
+    extra_missing, extra_dry = _classify_zero_streaks(extra, unusual_set, expected)
     missing.extend(extra_missing)
     force_dry.extend(extra_dry)
 
@@ -295,6 +329,76 @@ SPARSE_DRY_MIN_FRACTION = 0.10
 SPARSE_BREAKPOINT_DETECT_MIN_DAYS = 30
 
 
+def _parse_precip_ymd(raw_dt: pd.Series, dtf: str | None) -> pd.Series:
+    if pd.api.types.is_datetime64_any_dtype(raw_dt):
+        dt = pd.to_datetime(raw_dt, errors="coerce")
+        return dt.dt.strftime("%Y%m%d")
+    dt_series = (
+        raw_dt.astype(str)
+        .str.replace("T", " ", regex=False)
+        .str.replace("Z", "", regex=False)
+        .str.strip()
+    )
+    if dtf:
+        dt = pd.to_datetime(dt_series, format=dtf, errors="coerce")
+        if dt.isna().all():
+            dt = pd.to_datetime(dt_series, errors="coerce")
+    else:
+        dt = pd.to_datetime(dt_series, errors="coerce")
+    return dt.dt.strftime("%Y%m%d")
+
+
+def _classify_observed_days(
+    stats: pd.DataFrame,
+    *,
+    min_frac: float,
+    sparse_slot_max: int,
+) -> tuple[set[str], int, int]:
+    observed: set[str] = set()
+    n_obs_dry = 0
+    n_regular_dry = 0
+    for day, row in stats.iterrows():
+        n = int(row["n"])
+        n_valid = int(row["n_valid"])
+        is_dry = int(row["n_wet"]) == 0
+        if n <= sparse_slot_max:
+            if n_valid >= 1:
+                observed.add(str(day))
+                if is_dry:
+                    n_obs_dry += 1
+        elif n_valid / n >= min_frac:
+            observed.add(str(day))
+            if is_dry:
+                n_obs_dry += 1
+                n_regular_dry += 1
+    return observed, n_obs_dry, n_regular_dry
+
+
+def _daily_precip_slot_stats(
+    precip_df: pd.DataFrame,
+    dtf: str | None,
+) -> pd.DataFrame:
+    ymd = _parse_precip_ymd(precip_df["DT_1"], dtf)
+    if "PRECIP" in precip_df.columns:
+        precip = pd.to_numeric(precip_df["PRECIP"], errors="coerce")
+    else:
+        precip = pd.Series(np.zeros(len(precip_df), dtype=np.float64))
+    p_arr = precip.to_numpy(dtype=np.float64)
+    tmp = pd.DataFrame({
+        "YYYYMMDD": ymd,
+        "valid": np.isfinite(p_arr),
+        "wet": np.isfinite(p_arr) & (p_arr > 0),
+    })
+    tmp = tmp[tmp["YYYYMMDD"].notna() & (tmp["YYYYMMDD"] != "NaT")]
+    if tmp.empty:
+        return pd.DataFrame()
+    return tmp.groupby("YYYYMMDD", sort=False).agg(
+        n=("valid", "size"),
+        n_valid=("valid", "sum"),
+        n_wet=("wet", "sum"),
+    )
+
+
 def snapshot_observed_precip_days(
     precip_df: pd.DataFrame,
     *,
@@ -317,60 +421,12 @@ def snapshot_observed_precip_days(
     """
     if precip_df is None or precip_df.empty or "DT_1" not in precip_df.columns:
         return set()
-    raw_dt = precip_df["DT_1"]
-    if pd.api.types.is_datetime64_any_dtype(raw_dt):
-        dt = pd.to_datetime(raw_dt, errors="coerce")
-    else:
-        dt_series = (
-            raw_dt.astype(str)
-            .str.replace("T", " ", regex=False)
-            .str.replace("Z", "", regex=False)
-            .str.strip()
-        )
-        if dtf:
-            dt = pd.to_datetime(dt_series, format=dtf, errors="coerce")
-            if dt.isna().all():
-                dt = pd.to_datetime(dt_series, errors="coerce")
-        else:
-            dt = pd.to_datetime(dt_series, errors="coerce")
-    ymd = dt.dt.strftime("%Y%m%d")
-    if "PRECIP" in precip_df.columns:
-        precip = pd.to_numeric(precip_df["PRECIP"], errors="coerce")
-    else:
-        precip = pd.Series(np.zeros(len(precip_df), dtype=np.float64))
-    p_arr = precip.to_numpy(dtype=np.float64)
-    tmp = pd.DataFrame(
-        {
-            "YYYYMMDD": ymd,
-            "valid": np.isfinite(p_arr),
-            "wet": np.isfinite(p_arr) & (p_arr > 0),
-        }
-    )
-    tmp = tmp[tmp["YYYYMMDD"].notna() & (tmp["YYYYMMDD"] != "NaT")]
-    if tmp.empty:
+    stats = _daily_precip_slot_stats(precip_df, dtf)
+    if stats.empty:
         return set()
-    stats = tmp.groupby("YYYYMMDD", sort=False).agg(
-        n=("valid", "size"),
-        n_valid=("valid", "sum"),
-        n_wet=("wet", "sum"),
+    observed, n_obs_dry, n_regular_dry = _classify_observed_days(
+        stats, min_frac=min_frac, sparse_slot_max=sparse_slot_max
     )
-    observed: set[str] = set()
-    n_obs_dry = 0
-    n_regular_dry = 0
-    for day, row in stats.iterrows():
-        n = int(row["n"])
-        n_valid = int(row["n_valid"])
-        is_dry = int(row["n_wet"]) == 0
-        if n <= sparse_slot_max:
-            if n_valid >= 1:
-                observed.add(str(day))
-                if is_dry:
-                    n_obs_dry += 1
-        elif n_valid / n >= min_frac:
-            observed.add(str(day))
-            if is_dry:
-                n_obs_dry += 1
-                n_regular_dry += 1
     if (
         len(observed) >= SPARSE_BREAKPOINT_DETECT_MIN_DAYS
         and n_regular_dry == 0
