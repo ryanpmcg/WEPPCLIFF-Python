@@ -94,12 +94,13 @@ def build_mice_plan(
         maxit = min(maxit, maxit_cap)
 
     if use_quickpred and matrix.shape[1] > 1:
-        pred = quickpred(
-            matrix,
-            mincor=mincor,
-            minpuc=minpuc,
-            column_names=names,
-        )
+        with np.errstate(divide="ignore", invalid="ignore"):
+            pred = quickpred(
+                matrix,
+                mincor=mincor,
+                minpuc=minpuc,
+                column_names=names,
+            )
     else:
         pred = make_predictor_matrix(names)
 

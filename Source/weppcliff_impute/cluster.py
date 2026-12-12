@@ -123,14 +123,15 @@ def _quickpred_stability(
     if n_obs < 10 or n_var < 2:
         return 1.0
     rng = np.random.default_rng(seed)
-    base = quickpred(values, mincor=mincor)
-    base_edges = base > 0
-    hits = np.zeros_like(base_edges, dtype=np.float64)
-    for _ in range(n_boot):
-        idx = rng.integers(0, n_obs, size=n_obs)
-        sample = values[idx]
-        boot = quickpred(sample, mincor=mincor) > 0
-        hits += (boot & base_edges).astype(np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        base = quickpred(values, mincor=mincor)
+        base_edges = base > 0
+        hits = np.zeros_like(base_edges, dtype=np.float64)
+        for _ in range(n_boot):
+            idx = rng.integers(0, n_obs, size=n_obs)
+            sample = values[idx]
+            boot = quickpred(sample, mincor=mincor) > 0
+            hits += (boot & base_edges).astype(np.float64)
     denom = float(np.sum(base_edges))
     if denom == 0:
         return 1.0
