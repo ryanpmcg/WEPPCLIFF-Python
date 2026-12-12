@@ -150,13 +150,19 @@ def apply_template_to_day(
     """Generate breakpoint rows for one wet day from a donor template."""
     tpl = _resample_template(template, bps)
     start = float(tpl.start_minute if start_minute is None else start_minute)
+    max_off = float(tpl.offsets_min.max()) if len(tpl.offsets_min) else 0.0
+    if start + max_off > 1439.0:
+        start = max(1.0, 1439.0 - max_off)
     base = pd.to_datetime(str(yyyymmdd), format="%Y%m%d")
+    day_min = base + pd.Timedelta(seconds=1)
+    day_max = base + pd.Timedelta(hours=23, minutes=59, seconds=59)
     rows: list[dict] = []
     total_p = float(max(daily_precip, 0.0))
     for off, dur, frac in zip(tpl.offsets_min, tpl.dur, tpl.precip_frac, strict=True):
-        # Whole seconds: the pipeline carries time as H:M:S, and a sub-second
-        # Timestamp cannot be stored in pandas 3's datetime64[us] DT_1 column.
+        # Whole seconds within the target calendar day: the pipeline carries
+        # time as H:M:S and pandas 3 stores DT_1 as datetime64[us].
         t = (base + pd.Timedelta(minutes=start + off)).round("s")
+        t = min(max(t, day_min), day_max)
         rows.append(
             {
                 "DT_1": t,

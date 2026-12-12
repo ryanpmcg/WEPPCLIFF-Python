@@ -69,6 +69,39 @@ def test_resolve_overlaps_separates_intervals():
     out = resolve_overlaps(df)
     ends = out["DT_1"] + pd.to_timedelta(out["DUR"], unit="m")
     assert ends.iloc[0] <= out["DT_1"].iloc[1]
+    assert out["DT_1"].iloc[1] - pd.to_timedelta(out["DUR"].iloc[1], unit="m") >= out["DT_1"].iloc[0]
+
+
+def test_resolve_overlaps_stays_within_calendar_day():
+    base = pd.Timestamp("2020-06-01 23:50:00")
+    df = pd.DataFrame(
+        {
+            "DT_1": [base + pd.Timedelta(minutes=i) for i in range(5)],
+            "YYYYMMDD": ["20200601"] * 5,
+            "DUR": [15.0] * 5,
+            "PRECIP": [1.0] * 5,
+        }
+    )
+    out = resolve_overlaps(df)
+    assert (out["DT_1"].dt.strftime("%Y%m%d") == "20200601").all()
+    assert out["DT_1"].is_monotonic_increasing
+
+
+def test_trim_overlap_durations_trims_current_row_to_ant():
+    from Source.weppcliff_impute.overlap import trim_overlap_durations
+
+    base = pd.Timestamp("2020-06-01 12:00:00")
+    df = pd.DataFrame(
+        {
+            "DT_1": [base, base + pd.Timedelta(minutes=5), base + pd.Timedelta(minutes=25)],
+            "DUR": [10.0, 12.0, 8.0],
+            "PRECIP": [1.0, 2.0, 3.0],
+        }
+    )
+    out = trim_overlap_durations(df)
+    assert out["DUR"].iloc[0] == 10.0
+    assert out["DUR"].iloc[1] == 5.0
+    assert out["DUR"].iloc[2] == 8.0
 
 
 def test_i30_proxy_positive_for_clustered_precip():

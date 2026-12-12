@@ -88,11 +88,18 @@ def generate_parametric_day(
         dur = np.full(n, span_min / n, dtype=np.float64)
 
     total = float(max(daily_precip, 0.0))
+    max_off = float(offsets.max()) if len(offsets) else 0.0
+    eff_start = float(start_minute)
+    if eff_start + max_off > 1439.0:
+        eff_start = max(1.0, 1439.0 - max_off)
+    day_min = base + pd.Timedelta(seconds=1)
+    day_max = base + pd.Timedelta(hours=23, minutes=59, seconds=59)
     rows: list[dict] = []
     for off, d, frac in zip(offsets, dur, fracs, strict=True):
-        # Whole seconds: the pipeline carries time as H:M:S, and a sub-second
-        # Timestamp cannot be stored in pandas 3's datetime64[us] DT_1 column.
-        t = (base + pd.Timedelta(minutes=float(start_minute + off))).round("s")
+        # Whole seconds within the target calendar day: the pipeline carries
+        # time as H:M:S and pandas 3 stores DT_1 as datetime64[us].
+        t = (base + pd.Timedelta(minutes=float(eff_start + off))).round("s")
+        t = min(max(t, day_min), day_max)
         rows.append(
             {
                 "DT_1": t,

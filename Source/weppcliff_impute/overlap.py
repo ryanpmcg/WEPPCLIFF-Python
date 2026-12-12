@@ -23,23 +23,50 @@ def _resolve_day_intervals(day_df: pd.DataFrame, *, min_gap_min: float = 0.5) ->
     if len(day_df) <= 1:
         return day_df
 
-    out = day_df.sort_values("DT_1").reset_index(drop=True).copy()
-    starts = pd.to_datetime(out["DT_1"])
     import numpy as np
 
+    out = day_df.sort_values("DT_1").reset_index(drop=True).copy()
+    starts = pd.to_datetime(out["DT_1"])
     durs = np.nan_to_num(out["DUR"].astype(float).to_numpy(), nan=15.0)
-    starts + pd.to_timedelta(durs, unit="m")
+    day_start = starts.iloc[0].normalize()
+    day_end = day_start + pd.Timedelta(hours=23, minutes=59, seconds=59)
 
-    new_starts = [starts.iloc[0]]
+    new_starts = [starts.iloc[0].round("s")]
     for i in range(1, len(out)):
-        prev_end = new_starts[-1] + pd.Timedelta(minutes=float(durs[i - 1]))
-        desired = starts.iloc[i]
-        if desired < prev_end + pd.Timedelta(minutes=min_gap_min):
+        # Satisfy both forward (DT_1[i-1] + DUR[i-1] <= DT_1[i]) and WEPPCLIFF
+        # end-time (DT_1[i] - DUR[i] >= DT_1[i-1]) non-overlap invariants.
+        sep_min = max(float(durs[i - 1]), float(durs[i])) + min_gap_min
+        min_next = new_starts[-1] + pd.Timedelta(minutes=sep_min)
+        desired = starts.iloc[i].round("s")
+        if desired < min_next:
             # Round up to a whole second: the rest of the pipeline (H:M:S
-            # strings, SECOND column, .cli writer) carries time at 1 s, and
-            # fractional-minute DUR here would otherwise leave sub-second times.
-            desired = (prev_end + pd.Timedelta(minutes=min_gap_min)).ceil("s")
+            # strings, SECOND column, .cli writer) carries time at 1 s.
+            desired = min_next.ceil("s")
         new_starts.append(desired)
+
+    # Keep retimed breakpoints inside the same calendar day (<= 23:59:59).
+    if new_starts[-1] > day_end:
+        excess = new_starts[-1] - day_end
+        earliest_start = day_start + pd.Timedelta(seconds=60)
+        shift = min(excess, max(pd.Timedelta(0), new_starts[0] - earliest_start))
+        if shift > pd.Timedelta(0):
+            new_starts = [(t - shift).floor("s") for t in new_starts]
+
+    if new_starts[-1] > day_end:
+        # Total retimed span still exceeds 24 h: distribute evenly across the
+        # day on whole seconds and trim DUR so intervals stay non-overlapping.
+        n = len(new_starts)
+        secs = np.linspace(60, 86399, n, dtype=int)
+        for i in range(1, n):
+            if secs[i] <= secs[i - 1]:
+                secs[i] = min(86399, secs[i - 1] + 1)
+        new_starts = [day_start + pd.Timedelta(seconds=int(s)) for s in secs]
+        durs = durs.copy()
+        durs[0] = min(durs[0], max(1.0 / 60.0, secs[0] / 60.0))
+        for i in range(1, n):
+            gap_min = max(1.0 / 60.0, (secs[i] - secs[i - 1]) / 60.0)
+            durs[i] = min(durs[i], gap_min)
+        out["DUR"] = durs
 
     out["DT_1"] = new_starts
     if "HOUR" in out.columns:
@@ -78,17 +105,16 @@ def resolve_overlaps(
 
 
 def trim_overlap_durations(df: pd.DataFrame) -> pd.DataFrame:
-    """Legacy-compatible duration trim when next event starts before current ends."""
+    """Trim DUR so each end-stamped interval fits after the previous breakpoint."""
     out = df.sort_values("DT_1").reset_index(drop=True).copy()
     if len(out) < 2:
         return out
-    # Trim DUR to the gap to the next timestamp. Assign the gap directly: the old
-    # DUR - (DUR - gap) left ~1e-14 min of float noise, so BTW = ANT - DUR came out
-    # slightly positive and the .cli got a gap breakpoint a hair before the
-    # previous breakpoint ("time decreased").
-    gap = (out["DT_1"].shift(-1) - out["DT_1"]).dt.total_seconds() / 60.0
-    locs = out.index[(out["DUR"] > gap).to_numpy(dtype=bool)]
+    # WEPPCLIFF intervals are end-stamped: interval i spans [DT_1[i] - DUR[i], DT_1[i]].
+    # Non-overlap requires DUR[i] <= ANT[i] = DT_1[i] - DT_1[i-1]. Assign the gap
+    # directly (no DUR - (DUR - gap) float noise) and floor at 1 s (1/60 min).
+    prev_gap = (out["DT_1"] - out["DT_1"].shift(1)).dt.total_seconds() / 60.0
+    locs = out.index[(out["DUR"] > prev_gap).to_numpy(dtype=bool)]
     if len(locs):
-        out.loc[locs, "DUR"] = gap.loc[locs]
-        out["DUR"] = out["DUR"].clip(lower=0.1)
+        out.loc[locs, "DUR"] = prev_gap.loc[locs]
+        out["DUR"] = out["DUR"].clip(lower=1.0 / 60.0)
     return out
