@@ -325,7 +325,7 @@ def validate_breakpoint_sequence(
     for j in range(1, n):
         prev = breakpoints[j - 1]
         cur = breakpoints[j]
-        if cur.time_h < prev.time_h and not (
+        if cur.time_h + 1e-9 < prev.time_h and not (
             allow_midnight_wrap and _is_midnight_wrap(prev.time_h, cur.time_h)
         ):
             violations.append(
@@ -424,21 +424,78 @@ def parse_cli_days(path: Path | None = None, *, text: str | None = None) -> List
     return days
 
 
+_HEADER_MONTHLY_BOUNDS: tuple[tuple[str, float, float], ...] = (
+    ("observed monthly ave max temperature", -100.0, 70.0),
+    ("observed monthly ave min temperature", -100.0, 70.0),
+    ("observed monthly ave solar radiation", 0.0, 2000.0),
+    ("observed monthly ave precipitation", 0.0, 100000.0),
+)
+
+
+def validate_cli_header(text: str) -> List[Violation]:
+    """Rule 7: verify CLIGEN header monthly averages are finite and physically plausible."""
+    violations: List[Violation] = []
+    lines = text.splitlines()
+    for idx, line in enumerate(lines[:-1]):
+        lower = line.lower()
+        for label, lo, hi in _HEADER_MONTHLY_BOUNDS:
+            if label not in lower:
+                continue
+            tokens = lines[idx + 1].split()
+            if len(tokens) != 12:
+                violations.append(
+                    Violation(
+                        "header",
+                        "cli_header",
+                        7,
+                        f"{label}: expected 12 monthly values, got {len(tokens)}",
+                        "error",
+                    )
+                )
+                break
+            for mo, tok in enumerate(tokens, start=1):
+                if tok.upper() == "NA":
+                    continue
+                try:
+                    val = float(tok)
+                except ValueError:
+                    violations.append(
+                        Violation(
+                            "header",
+                            "cli_header",
+                            7,
+                            f"{label} month {mo}: non-numeric token {tok!r}",
+                            "error",
+                        )
+                    )
+                    continue
+                if not np.isfinite(val) or val < lo or val > hi:
+                    violations.append(
+                        Violation(
+                            "header",
+                            "cli_header",
+                            7,
+                            f"{label} month {mo}: out-of-range value {val} (expected [{lo}, {hi}])",
+                            "error",
+                        )
+                    )
+            break
+    return violations
+
+
 def validate_cli_file(path: Path, *, errors_only: bool = False) -> List[Violation]:
     """Checkpoint D: post-write validation of an on-disk .cli file."""
     text = path.read_text(encoding="utf-8", errors="replace")
-    if not is_breakpoint_cli(text):
-        return []
-
-    violations: List[Violation] = []
-    for day in parse_cli_days(text=text):
-        day_v = validate_breakpoint_sequence(
-            day.breakpoints,
-            date_key=day.date_key,
-            stage="cli_file",
-            declared=day.breaks_declared,
-        )
-        violations.extend(day_v)
+    violations: List[Violation] = validate_cli_header(text)
+    if is_breakpoint_cli(text):
+        for day in parse_cli_days(text=text):
+            day_v = validate_breakpoint_sequence(
+                day.breakpoints,
+                date_key=day.date_key,
+                stage="cli_file",
+                declared=day.breaks_declared,
+            )
+            violations.extend(day_v)
 
     if errors_only:
         return [v for v in violations if v.severity == "error"]

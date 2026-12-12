@@ -19,18 +19,32 @@ def find_this_file() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve()
 
-    if sys.argv:
+    if sys.argv and sys.argv[0]:
         candidate = Path(sys.argv[0]).resolve()
-        if candidate.exists():
+        # Only accept an explicit Python script (e.g. weppcliff.py), not a
+        # console-script launcher inside .venv/Scripts or .venv/bin.
+        if (
+            candidate.is_file()
+            and candidate.suffix.lower() == ".py"
+            and candidate.parent.is_dir()
+            and candidate.parent.name.lower() not in ("scripts", "bin")
+        ):
             return candidate
 
     # A pip console-script launcher (weppcliff.exe) runs __main__.py from a zip
     # appended to the .exe, so __main__.__file__ is "...\weppcliff.exe\__main__.py".
     # Its parent is the .exe itself, and mkdir under it fails (WinError 183).
+    # On POSIX, __main__.__file__ is ".../.venv/bin/weppcliff" (no .py suffix).
     main_mod = sys.modules.get("__main__")
     if main_mod and getattr(main_mod, "__file__", None):
         candidate = Path(main_mod.__file__).resolve()
-        if candidate.parent.is_dir():
+        if (
+            candidate.is_file()
+            and candidate.suffix.lower() == ".py"
+            and candidate.name != "__main__.py"
+            and candidate.parent.is_dir()
+            and candidate.parent.name.lower() not in ("scripts", "bin")
+        ):
             return candidate
 
     # Console script: use the source checkout's entry script when there is one
