@@ -4,6 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>05. Erosivity, TOML &amp; Batch — WEPPCLIFF 2.1 Vignettes</title>
+  <meta name="description" content="Compute storm EI30 and R-factor erosivity, configure tabular/plot exports, automate batch runs (-mp), and use job.toml configs." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="05. Erosivity, TOML &amp; Batch — WEPPCLIFF 2.1 Vignettes" />
+  <meta property="og:description" content="Compute storm EI30 and R-factor erosivity, configure tabular/plot exports, automate batch runs (-mp), and use job.toml configs." />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -16,6 +20,10 @@
         <li><a href="index.html">Learning Hub</a></li><li><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install</a></li><li><a href="02-your-first-cli-file.html">02. Your First .cli File</a></li><li><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data</a></li><li><a href="04-quality-control-and-gap-filling-phigi.html">04. QC &amp; PHIGI Gap-Filling</a></li><li><a href="05-erosivity-exports-and-reproducible-jobs.html" class="active">05. Erosivity, TOML &amp; Batch</a></li><li><a href="06-commercial-pro-workflows-and-gis.html">06. Commercial Pro &amp; GIS</a></li><li><a href="07-troubleshooting-and-faq.html">07. Troubleshooting &amp; FAQ</a></li>
       </ul>
       <a class="pdf-btn" href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf" download>Download PDF Backup</a>
+      <div class="sidebar-links">
+        <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python" target="_blank" rel="noopener noreferrer">GitHub Repository &nearr;</a>
+        <a href="https://modelslab.org/pages/s-page.html" target="_blank" rel="noopener noreferrer">MODELS Lab Software &nearr;</a>
+      </div>
     </aside>
     <main class="content-wrap">
       <article>
@@ -27,7 +35,7 @@
   -qc -id -pm -st -gf phigi -ei -ee R2 -ed 1 -la y</code></pre>
 <h3 id="key-storm-erosivity-controls">Key Storm &amp; Erosivity Controls</h3>
 <table><thead><tr><th>Flag</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td><code>-ei</code></td><td>off</td><td>Enable storm separation &amp; erosivity calculation</td></tr><tr><td><code>-ee &lt;eq&gt;</code></td><td><code>R2</code></td><td>Kinetic energy equation: <code>R2</code> (RUSLE2), <code>BF</code> (Brown &amp; Foster 1987), <code>MC</code> (McGregor), <code>USLE</code> (Wischmeier &amp; Smith 1978), or <code>ALL</code></td></tr><tr><td><code>-tth &lt;hr&gt;</code></td><td><code>6.0</code></td><td>Dry inter-storm duration threshold (hours) separating independent storms</td></tr><tr><td><code>-dth &lt;mm&gt;</code></td><td><code>1.27</code></td><td>Minimum storm depth threshold (<code>1.27 mm</code> = 0.05 in)</td></tr><tr><td><code>-os</code> / <code>-sod</code></td><td>off / <code>0.5</code></td><td>Omit very small storms below <code>-sod</code> inches (<code>12.7 mm</code> standard USLE cutoff) from EI totals</td></tr></tbody></table>
-<p>Results appear in <code>Export/&lt;STATION&gt;-Storm-Time-Series.csv</code> (storm-by-storm <em>I<sub>30</sub></em> and <em>EI<sub>30</sub></em>), <code>Export/&lt;STATION&gt;-Annual-Time-Series.csv</code> (annual R-factor), and <code>Export/&lt;STATION&gt;-Annual-Average.csv</code>.</p>
+<p>Results appear in <code>Export/&lt;STATION&gt;-Storm-Characteristics.csv</code> (storm-by-storm <em>I<sub>30</sub></em> and <em>EI<sub>30</sub></em>), <code>Export/&lt;STATION&gt;-Annual-Time-Series.csv</code> (annual R-factor), and <code>Export/&lt;STATION&gt;-Annual-Average.csv</code>.</p>
 <hr />
 <h2 id="2-controlling-tabular-exports-ed-and-diagnostic-plots-pd">2. Controlling Tabular Exports (<code>-ed</code>) and Diagnostic Plots (<code>-pd</code>)</h2>
 <ul><li><strong><code>-ed 0</code></strong> — Off (<code>.cli</code> file only)</li><li><strong><code>-ed 1</code></strong> — Export <strong>all</strong> CSV tables (precip, storm, breakpoint, daily, monthly/annual series &amp; averages)</li><li><strong><code>-ed 2</code></strong> — Compact binary <code>.npz</code> or <code>.parquet</code> store (<code>-ef npz|parquet</code>)</li><li><strong><code>-ed 3</code>..<code>11</code></strong> — Export a specific individual CSV table (see <code>weppcliff --help</code>)</li><li><strong><code>-pd</code></strong> — Generate PNG diagnostic plots (input series, histograms, monthly/annual/daily bars, storm histograms) inside <code>-p Plots</code></li></ul>
@@ -72,7 +80,10 @@ la = &quot;y&quot;</code></pre>
         </nav>
       </article>
       <footer class="site-footer">
-        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull; &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull;
+        <a href="https://modelslab.org" target="_blank" rel="noopener noreferrer">MODELS Lab</a> &bull;
+        <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python" target="_blank" rel="noopener noreferrer">GitHub</a> &bull;
+        &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
         <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">Print-Ready PDF Edition</a>
       </footer>
     </main>

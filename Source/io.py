@@ -166,7 +166,7 @@ def load_input_directory(config: WeppcliffConfig) -> list[str]:
     start = time.perf_counter()
     print("Parsing input files... ", end="", sep="")
 
-    in_dir = Path(config.in_dir or config.d or ".")
+    in_dir = Path(config.in_dir or config.d or ".").resolve()
     recursive = config.is_true("rs")
     ignore_case = config.is_true("isc")
     pattern = config.fsp if config.fsp else "*"

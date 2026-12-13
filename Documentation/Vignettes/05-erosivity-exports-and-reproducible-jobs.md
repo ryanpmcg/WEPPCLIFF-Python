@@ -20,7 +20,7 @@ weppcliff -d Input -f ASOS_BPT_KMQE.csv -o Output -e Export \
 | `-dth <mm>` | `1.27` | Minimum storm depth threshold (`1.27 mm` = 0.05 in) |
 | `-os` / `-sod` | off / `0.5` | Omit very small storms below `-sod` inches (`12.7 mm` standard USLE cutoff) from EI totals |
 
-Results appear in `Export/<STATION>-Storm-Time-Series.csv` (storm-by-storm $I_{30}$ and $EI_{30}$), `Export/<STATION>-Annual-Time-Series.csv` (annual R-factor), and `Export/<STATION>-Annual-Average.csv`.
+Results appear in `Export/<STATION>-Storm-Characteristics.csv` (storm-by-storm $I_{30}$ and $EI_{30}$), `Export/<STATION>-Annual-Time-Series.csv` (annual R-factor), and `Export/<STATION>-Annual-Average.csv`.
 
 ---
 

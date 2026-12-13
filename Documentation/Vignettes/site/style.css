@@ -66,6 +66,20 @@ body {
 }
 .nav-list a:hover { background: rgba(255,255,255,0.1); color: #ffffff; }
 .nav-list a.active { background: var(--teal); color: #ffffff; font-weight: 600; }
+.sidebar-links {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255,255,255,0.12);
+  font-size: 0.82rem;
+}
+.sidebar-links a {
+  display: block;
+  color: #94a3b8;
+  text-decoration: none;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+.sidebar-links a:hover { color: #ffffff; background: rgba(255,255,255,0.08); }
 .pdf-btn {
   display: block;
   margin-top: 22px;

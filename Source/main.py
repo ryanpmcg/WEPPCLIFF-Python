@@ -101,7 +101,7 @@ def _resolve_input_files(config: WeppcliffConfig) -> list[str]:
         return load_input_directory(config)
     fpath = config.f
     if not os.path.isabs(fpath):
-        fpath = os.path.join(config.in_dir or config.d or "Input", fpath)
+        fpath = os.path.abspath(os.path.join(config.in_dir or config.d or "Input", fpath))
     return [fpath]
 
 

@@ -50,9 +50,10 @@ Export/
   KMQE-Monthly-Time-Series.csv             <-- Month-by-month series
   KMQE-Biweekly-Averages.csv               <-- 26-period biweekly averages
   KMQE-Daily-Time-Series.csv               <-- Gap-filled daily weather table
-  KMQE-Storm-Time-Series.csv               <-- Separated storm events + I30 & EI30
-  KMQE-Breakpoint-Time-Series.csv          <-- Sub-daily breakpoint series
-  KMQE-Precip-Time-Series.csv              <-- Quality-controlled precip series
+  KMQE-Storm-Characteristics.csv           <-- Separated storm events + I30 & EI30
+  KMQE-Precipitation-Breakpoints.csv       <-- Sub-daily breakpoint series
+  KMQE-Precipitation.csv                   <-- Quality-controlled precip series
+  KMQE.npz                                 <-- Compact binary archive of all tables
 ```
 
 ---

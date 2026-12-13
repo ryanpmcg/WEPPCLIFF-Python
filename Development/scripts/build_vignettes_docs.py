@@ -623,6 +623,20 @@ body {
 }
 .nav-list a:hover { background: rgba(255,255,255,0.1); color: #ffffff; }
 .nav-list a.active { background: var(--teal); color: #ffffff; font-weight: 600; }
+.sidebar-links {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255,255,255,0.12);
+  font-size: 0.82rem;
+}
+.sidebar-links a {
+  display: block;
+  color: #94a3b8;
+  text-decoration: none;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+.sidebar-links a:hover { color: #ffffff; background: rgba(255,255,255,0.08); }
 .pdf-btn {
   display: block;
   margin-top: 22px;
@@ -830,10 +844,23 @@ def build_html_site(parsed_pages: dict[str, list[Block]]) -> list[Path]:
         for csv_file in tpl_src.glob("*.csv"):
             shutil.copy2(csv_file, tpl_dst / csv_file.name)
     (SITE_DIR / "style.css").write_text(SITE_CSS, encoding="utf-8")
+    (SITE_DIR / ".nojekyll").write_text("", encoding="utf-8")
+
+    page_descriptions = {
+        "index.md": "Hands-on WEPPCLIFF 2.1 online vignettes: installation, WEPP .cli formatting, quality control, PHIGI gap-filling, EI30 erosivity, and GIS workflows.",
+        "01-getting-started-and-installation.md": "Install WEPPCLIFF 2.1 Core (Windows, macOS, Linux, air-gap wheelhouse) or WEPPCLIFF Pro standalone Windows installer.",
+        "02-your-first-cli-file.md": "Create and verify your first WEPP/CLIGEN .cli file in 5 minutes using the bundled 19-year KMQE weather dataset.",
+        "03-preparing-your-own-weather-data.md": "Prepare custom weather station CSVs for WEPPCLIFF: templates, Langleys solar conversion, breakpoint vs fixed-interval modes, and top pitfalls.",
+        "04-quality-control-and-gap-filling-phigi.md": "Automated meteorological quality control (-qc) and Physics-Informed Hierarchical Gap Imputation (PHIGI L0-L6) with deterministic --seed provenance.",
+        "05-erosivity-exports-and-reproducible-jobs.md": "Compute storm EI30 and R-factor erosivity, configure tabular/plot exports, automate batch runs (-mp), and use job.toml configs.",
+        "06-commercial-pro-workflows-and-gis.md": "WEPPCLIFF Pro Desktop GUI, automated ASOS/GHCNd/Daymet/PRISM/NLDAS-2 fetching, spatial donor filling, PDF/DOCX QA reports, and RUSLE2/SWAT/GIS exports.",
+        "07-troubleshooting-and-faq.md": "Decode WEPPCLIFF errors and exit codes, read the FAQ, and reference the one-page CLI command cheat sheet.",
+    }
 
     written: list[Path] = []
     for idx, (md_name, short_title, _badge) in enumerate(PAGES):
         html_name = md_name[:-3] + ".html"
+        desc = page_descriptions.get(md_name, "WEPPCLIFF 2.1 User Guide and Online Vignettes.")
         nav_items = []
         for nav_md, nav_title, _ in PAGES:
             nav_html = nav_md[:-3] + ".html"
@@ -856,6 +883,10 @@ def build_html_site(parsed_pages: dict[str, list[Block]]) -> list[Path]:
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{html.escape(short_title)} — WEPPCLIFF 2.1 Vignettes</title>
+  <meta name="description" content="{html.escape(desc)}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="{html.escape(short_title)} — WEPPCLIFF 2.1 Vignettes" />
+  <meta property="og:description" content="{html.escape(desc)}" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -868,6 +899,10 @@ def build_html_site(parsed_pages: dict[str, list[Block]]) -> list[Path]:
         {"".join(nav_items)}
       </ul>
       <a class="pdf-btn" href="{PDF_NAME}" download>Download PDF Backup</a>
+      <div class="sidebar-links">
+        <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python" target="_blank" rel="noopener noreferrer">GitHub Repository &nearr;</a>
+        <a href="https://modelslab.org/pages/s-page.html" target="_blank" rel="noopener noreferrer">MODELS Lab Software &nearr;</a>
+      </div>
     </aside>
     <main class="content-wrap">
       <article>
@@ -878,7 +913,10 @@ def build_html_site(parsed_pages: dict[str, list[Block]]) -> list[Path]:
         </nav>
       </article>
       <footer class="site-footer">
-        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull; &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull;
+        <a href="https://modelslab.org" target="_blank" rel="noopener noreferrer">MODELS Lab</a> &bull;
+        <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python" target="_blank" rel="noopener noreferrer">GitHub</a> &bull;
+        &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
         <a href="{PDF_NAME}">Print-Ready PDF Edition</a>
       </footer>
     </main>

@@ -1,0 +1,197 @@
+"""Automated verification for WEPPCLIFF 2.1 online vignettes, HTML portal, and PDF backup."""
+
+from __future__ import annotations
+
+import csv
+import functools
+import hashlib
+import http.server
+import re
+import subprocess
+import sys
+import threading
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+VIGNETTES_DIR = REPO_ROOT / "Documentation" / "Vignettes"
+SITE_DIR = VIGNETTES_DIR / "site"
+PDF_NAME = "WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf"
+PRIMARY_PDF = REPO_ROOT / "Documentation" / PDF_NAME
+
+EXPECTED_PAGES = [
+    "index.html",
+    "01-getting-started-and-installation.html",
+    "02-your-first-cli-file.html",
+    "03-preparing-your-own-weather-data.html",
+    "04-quality-control-and-gap-filling-phigi.html",
+    "05-erosivity-exports-and-reproducible-jobs.html",
+    "06-commercial-pro-workflows-and-gis.html",
+    "07-troubleshooting-and-faq.html",
+]
+
+
+@pytest.fixture(scope="module")
+def local_site_url():
+    """Serve Documentation/Vignettes/site over a real local HTTP server."""
+
+    class QuietHandler(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            pass
+
+    handler = functools.partial(QuietHandler, directory=str(SITE_DIR))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_markdown_vignettes_and_nojekyll_present() -> None:
+    for html_name in EXPECTED_PAGES:
+        md_path = VIGNETTES_DIR / (html_name[:-5] + ".md")
+        assert md_path.exists(), f"Missing source vignette: {md_path}"
+        assert md_path.stat().st_size > 1000, f"Vignette unexpectedly small: {md_path}"
+    assert (SITE_DIR / ".nojekyll").exists(), ".nojekyll required for GitHub Pages"
+
+
+def test_http_all_pages_links_assets_and_clean_markup(local_site_url: str) -> None:
+    checked_assets: set[str] = set()
+    raw_latex_pattern = re.compile(r"\\text\{|\\times|\\tau|\\le\b")
+
+    for page in EXPECTED_PAGES:
+        url = f"{local_site_url}/{page}"
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            assert resp.status == 200
+            assert "text/html" in resp.headers.get("Content-Type", "")
+            body = resp.read().decode("utf-8")
+
+        assert '<meta name="description"' in body
+        assert '<meta property="og:title"' in body
+        assert "https://modelslab.org" in body
+        assert "https://github.com/ryanpmcg/WEPPCLIFF-Python" in body
+        assert PDF_NAME in body
+        assert "```" not in body, f"Unrendered code fence found in {page}"
+        assert not raw_latex_pattern.search(body), f"Raw LaTeX leaked into {page}"
+
+        for match in re.finditer(r'(?:href|src)="([^"]+)"', body):
+            target = match.group(1)
+            if target.startswith(("http://", "https://", "#", "mailto:")):
+                continue
+            if target in checked_assets:
+                continue
+            checked_assets.add(target)
+            asset_url = f"{local_site_url}/{target}"
+            with urllib.request.urlopen(asset_url, timeout=5) as aresp:
+                assert aresp.status == 200, f"Broken asset {target} referenced from {page}"
+                data = aresp.read()
+                if target.endswith(".png"):
+                    assert data.startswith(b"\x89PNG"), f"Invalid PNG: {target}"
+                elif target.endswith(".pdf"):
+                    assert data.startswith(b"%PDF-"), f"Invalid PDF: {target}"
+                    assert len(data) > 100_000
+
+
+def test_pdf_backup_matches_site_copy_sha256() -> None:
+    assert PRIMARY_PDF.exists()
+    site_pdf = SITE_DIR / PDF_NAME
+    assert site_pdf.exists()
+    h_primary = hashlib.sha256(PRIMARY_PDF.read_bytes()).hexdigest()
+    h_site = hashlib.sha256(site_pdf.read_bytes()).hexdigest()
+    assert h_primary == h_site
+
+
+def test_bundled_csv_templates_match_vignette_schema() -> None:
+    required = {
+        "DT_1",
+        "PRECIP",
+        "DT_3",
+        "MAX_TEMP",
+        "MIN_TEMP",
+        "SO_RAD",
+        "W_VEL",
+        "W_DIR",
+        "DP_TEMP",
+        "STATION",
+        "LAT",
+        "LON",
+        "ELEV",
+    }
+    for name in ("template_breakpoint.csv", "template_daily.csv"):
+        path = SITE_DIR / "templates" / name
+        assert path.exists(), f"Template missing from web portal: {path}"
+        with path.open(encoding="utf-8-sig", newline="") as fh:
+            reader = csv.DictReader(fh)
+            assert required.issubset(set(reader.fieldnames or []))
+
+
+def test_documented_cli_flags_and_version_command() -> None:
+    res = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "weppcliff.py"), "--version"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "WEPPCLIFF 2.1" in res.stdout
+
+    # Verify Vignette 02, 05, and 07 documented CLI invocations parse cleanly
+    sys.path.insert(0, str(REPO_ROOT))
+    from Source.args import parse_args
+
+    cfg = parse_args(
+        [
+            "-d",
+            "Input",
+            "-f",
+            "ASOS_BPT_KMQE.csv",
+            "-o",
+            "Output",
+            "-e",
+            "Export",
+            "-qc",
+            "-id",
+            "-pm",
+            "-st",
+            "-gf",
+            "phigi",
+            "-ei",
+            "-ed",
+            "1",
+            "-ir",
+            "--seed",
+            "42",
+            "-la",
+            "y",
+        ]
+    )
+    assert cfg.gf == "phigi"
+    assert cfg.seed == 42
+    assert cfg.qc == "t"
+    assert cfg.ei == "t"
+
+    # Vignette 07 English + fixed-interval & daily-only invocations
+    cfg_en = parse_args(
+        ["-d", "Input", "-f", "STATION.csv", "-o", "Output", "-u", "e", "-pi", "15", "-qc", "-id", "-pm", "-st", "-gf", "phigi", "-la", "y"]
+    )
+    assert cfg_en.u == "e"
+    assert cfg_en.pi == "15"
+
+    cfg_daily = parse_args(
+        ["-d", "Input", "-f", "DAILY.csv", "-o", "Output", "-bf", "0", "-qc", "-id", "-pm", "-gf", "phigi", "-la", "y"]
+    )
+    assert str(cfg_daily.bf) == "0"
+
+
+def test_github_pages_workflow_present_and_consistent() -> None:
+    wf = REPO_ROOT / ".github" / "workflows" / "docs.yml"
+    assert wf.exists()
+    text = wf.read_text(encoding="utf-8")
+    assert "Development/scripts/build_vignettes_docs.py" in text
+    assert "Documentation/Vignettes/site" in text
+    assert "actions/deploy-pages@v4" in text
