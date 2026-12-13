@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Callable
 
 import pandas as pd
@@ -26,28 +27,35 @@ def select_best_i30_candidate(
     candidates: list[pd.DataFrame],
     donor_days: list[pd.DataFrame],
     *,
-    min_ratio: float = 0.5,
+    min_ratio: float = 0.25,
+    max_ratio: float = 4.0,
+    donor_median: float | None = None,
 ) -> tuple[pd.DataFrame | None, EIValidationResult | None, int]:
     """
-    L5.6: evaluate up to K imputed day sequences; return the first passing candidate.
+    L5.6: evaluate up to K imputed day sequences; return the first physically
+    plausible candidate (ratio within [min_ratio, max_ratio]).
 
-    Falls back to the candidate with the highest donor I30 ratio.
+    Falls back to the candidate whose I30 ratio is closest to 1.0 in log-space
+    so light storms are never cherry-picked upward toward extreme peaks.
     """
     if not candidates:
         return None, None, -1
 
     best_idx = 0
-    best_ratio = -1.0
+    best_dist = float("inf")
     best_result: EIValidationResult | None = None
 
     for idx, candidate in enumerate(candidates):
         if candidate.empty:
             continue
-        result = validate_i30_against_donors(candidate, donor_days, min_ratio=min_ratio)
-        if result.passed:
+        result = validate_i30_against_donors(
+            candidate, donor_days, min_ratio=min_ratio, donor_median=donor_median
+        )
+        if result.passed and result.ratio <= max_ratio:
             return candidate, result, idx
-        if result.ratio > best_ratio:
-            best_ratio = result.ratio
+        dist = abs(math.log(max(result.ratio, 1e-6)))
+        if dist < best_dist:
+            best_dist = dist
             best_idx = idx
             best_result = result
 

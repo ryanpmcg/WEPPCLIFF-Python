@@ -452,7 +452,7 @@ _TRUTHY_STR_DEFAULTS: dict[str, str] = {
 }
 
 _EMPTY_NUM_DEFAULTS: dict[str, int | float] = {
-    "rp": 1000, "ed": 0, "sm": 1, "bf": 1, "wi": 1, "io": 100, "sid": 1,
+    "rp": 1000, "ed": 0, "sm": 1, "bf": 1, "wi": 1, "io": 20, "sid": 1,
     "tth": 6.0, "dth": 1.27, "sod": 0.5, "pint": 0.02, "chkth": 0.9,
     "spkth": 0.9, "strth": 2.0, "stkth": 4.0,
 }

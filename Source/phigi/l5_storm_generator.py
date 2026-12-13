@@ -10,6 +10,7 @@ import pandas as pd
 from Source.phigi.l1_priors import load_default_priors
 from Source.phigi.l5_ei_validate import (
     EIValidationResult,
+    i30_proxy,
     select_best_i30_candidate,
     validate_i30_against_donors,
 )
@@ -128,10 +129,53 @@ def generate_parametric_day(
     return pd.DataFrame(rows)
 
 
+def _donor_days_for_cluster(
+    observed_ts: pd.DataFrame,
+    cluster: int,
+    *,
+    max_days: int = 40,
+) -> list[pd.DataFrame]:
+    """Split observed cluster breakpoints into per-day DataFrames for I30 gating."""
+    if observed_ts.empty or "CLUSTER" not in observed_ts.columns:
+        return []
+    sub = observed_ts.loc[observed_ts["CLUSTER"] == cluster]
+    if sub.empty:
+        return []
+    if "YYYYMMDD" in sub.columns:
+        groups = [grp.copy() for _, grp in sub.groupby(sub["YYYYMMDD"].astype(str), sort=False)]
+    elif "DT_1" in sub.columns:
+        ymd = pd.to_datetime(sub["DT_1"], errors="coerce").dt.strftime("%Y%m%d")
+        groups = [grp.copy() for _, grp in sub.groupby(ymd, sort=False)]
+    else:
+        return [sub.copy()]
+    if len(groups) > max_days:
+        step = max(1, len(groups) // max_days)
+        groups = groups[::step][:max_days]
+    return groups
+
+
+def _cluster_donor_i30_medians(
+    observed_ts: pd.DataFrame,
+    *,
+    max_days: int = 40,
+) -> dict[int, float]:
+    """Precompute median daily donor I30 once per cluster."""
+    medians: dict[int, float] = {}
+    if observed_ts.empty or "CLUSTER" not in observed_ts.columns:
+        return medians
+    for cid in pd.to_numeric(observed_ts["CLUSTER"], errors="coerce").dropna().unique():
+        days = _donor_days_for_cluster(observed_ts, int(cid), max_days=max_days)
+        vals = [i30_proxy(d) for d in days if not d.empty]
+        if vals:
+            medians[int(cid)] = float(np.median(vals))
+    return medians
+
+
 def _select_template_candidate_day(
     pooled_templates: list,
     *,
     observed_ts: pd.DataFrame,
+    donor_medians: dict[int, float],
     ymd: str,
     cluster: int,
     bps: int,
@@ -143,32 +187,26 @@ def _select_template_candidate_day(
     """Sample K template candidates and pick the best I30 match."""
     if not pooled_templates:
         return None, ""
+    med = donor_medians.get(int(cluster))
+    cluster_donors = [] if med is not None else _donor_days_for_cluster(observed_ts, cluster)
+    start_min = cluster_median_start(pooled_templates, cluster)
     candidates: list[pd.DataFrame] = []
-    cluster_donors = [observed_ts.loc[observed_ts["CLUSTER"] == cluster].copy()]
     for _ in range(_K_CANDIDATES):
         donor = select_donor_template(
-            pooled_templates,
-            cluster=cluster,
-            bps=bps,
-            daily_precip=daily_p,
-            rng=rng,
+            pooled_templates, cluster=cluster, bps=bps, daily_precip=daily_p, rng=rng,
         )
         if donor is None:
             continue
-        start_min = cluster_median_start(pooled_templates, cluster)
         candidates.append(
             apply_template_to_day(
-                donor,
-                yyyymmdd=ymd,
-                daily_precip=daily_p,
-                bps=bps,
-                cluster=cluster,
-                start_minute=start_min,
+                donor, yyyymmdd=ymd, daily_precip=daily_p, bps=bps, cluster=cluster, start_minute=start_min,
             )
         )
     if not candidates:
         return None, ""
-    synth, ei_pick, pick_idx = select_best_i30_candidate(candidates, cluster_donors)
+    synth, ei_pick, pick_idx = select_best_i30_candidate(
+        candidates, cluster_donors, donor_median=med
+    )
     if synth is None:
         return None, ""
     if pick_idx >= 0 and ei_pick is not None and ei_pick.passed:
@@ -221,6 +259,7 @@ def _validate_and_trim_day(
     *,
     needs_fill: pd.Series,
     observed_ts: pd.DataFrame,
+    donor_medians: dict[int, float],
     cluster: int,
     ymd: str,
     strategies: list[str],
@@ -234,10 +273,12 @@ def _validate_and_trim_day(
         s.startswith(("i30_pass_", "i30_best_")) for s in strategies if ymd in s
     )
     if not already_checked:
-        cluster_donors = [observed_ts.loc[observed_ts["CLUSTER"] == cluster].copy()]
+        med = donor_medians.get(int(cluster))
+        cluster_donors = [] if med is not None else _donor_days_for_cluster(observed_ts, cluster)
         ei = validate_i30_against_donors(
             day_rows.loc[needs_fill, ["DT_1", "DUR", "PRECIP"]].dropna(subset=["DT_1"]),
             cluster_donors,
+            donor_median=med,
         )
         ei_results.append(ei)
         if not ei.passed:
@@ -256,6 +297,7 @@ def _synthesize_subdaily_day(
     elen: int,
     templates: list,
     observed_ts: pd.DataFrame,
+    donor_medians: dict[int, float],
     kg_zone: str,
     rng: np.random.Generator,
     strategies: list[str],
@@ -268,7 +310,7 @@ def _synthesize_subdaily_day(
             rep.strategies.append("kg_pooled_templates")
 
     synth, tag = _select_template_candidate_day(
-        pooled, observed_ts=observed_ts, ymd=ymd, cluster=cluster,
+        pooled, observed_ts=observed_ts, donor_medians=donor_medians, ymd=ymd, cluster=cluster,
         bps=bps, daily_p=daily_p, rng=rng, strategies=strategies, rep=rep,
     )
     if synth is not None:
@@ -289,6 +331,7 @@ def _impute_single_subdaily_day(
     needs_fill: pd.Series,
     templates: list,
     observed_ts: pd.DataFrame,
+    donor_medians: dict[int, float],
     value_cols: list[str],
     kg_zone: str,
     cfg: ImputeConfig,
@@ -306,7 +349,7 @@ def _impute_single_subdaily_day(
 
     synth, tag = _synthesize_subdaily_day(
         ymd=ymd, cluster=cluster, bps=bps, daily_p=daily_p, elen=elen,
-        templates=templates, observed_ts=observed_ts, kg_zone=kg_zone,
+        templates=templates, observed_ts=observed_ts, donor_medians=donor_medians, kg_zone=kg_zone,
         rng=rng, strategies=strategies, rep=rep,
     )
     strategies.append(tag)
@@ -315,7 +358,7 @@ def _impute_single_subdaily_day(
         ymd=ymd, cfg=cfg, imp_method=imp_method, strategies=strategies, rep=rep,
     )
     return _validate_and_trim_day(
-        day_rows, needs_fill=needs_fill, observed_ts=observed_ts,
+        day_rows, needs_fill=needs_fill, observed_ts=observed_ts, donor_medians=donor_medians,
         cluster=cluster, ymd=ymd, strategies=strategies, ei_results=ei_results, rep=rep,
     )
 
@@ -403,6 +446,7 @@ def impute_phigi_subdaily(
     if not value_cols:
         return work, strategies, ei_results, 0
 
+    donor_medians = _cluster_donor_i30_medians(observed_ts)
     n_days = 0
     out_parts: list[pd.DataFrame] = []
     for ymd, day_rows in work.groupby(work["YYYYMMDD"].astype(str), sort=False):
@@ -414,8 +458,8 @@ def impute_phigi_subdaily(
             continue
         day_rows = _impute_single_subdaily_day(
             day_rows, ymd=str(ymd), meta_row=meta.iloc[0], needs_fill=needs_fill,
-            templates=templates, observed_ts=observed_ts, value_cols=value_cols,
-            kg_zone=kg_zone, cfg=cfg, imp_method=imp_method, rng=rng,
+            templates=templates, observed_ts=observed_ts, donor_medians=donor_medians,
+            value_cols=value_cols, kg_zone=kg_zone, cfg=cfg, imp_method=imp_method, rng=rng,
             strategies=strategies, ei_results=ei_results, rep=rep,
         )
         n_days += 1

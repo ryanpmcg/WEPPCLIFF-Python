@@ -216,7 +216,7 @@ class WeppcliffConfig:
 
     # --- Impute control arguments ---
     im: str = "DEFAULT"
-    io: int = 100
+    io: int = 20
     qi: str = "f"
     iv: str = "f"
     pm: str = "f"

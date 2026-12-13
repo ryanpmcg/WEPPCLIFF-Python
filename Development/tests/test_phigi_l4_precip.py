@@ -154,7 +154,8 @@ def test_impute_wet_event_characteristics_does_not_diverge_on_long_gap() -> None
     filled = out["PRECIP"].iloc[n_obs:].to_numpy(dtype=float)
     assert np.isfinite(filled).all()
     assert filled.max() <= obs_p.max()
-    assert np.allclose(filled, filled[0])
+    assert filled.min() >= obs_p.min()
+    assert abs(float(filled.mean()) - float(obs_p.mean())) / float(obs_p.mean()) < 0.25
 
 
 def test_impute_event_occurrence_bernoulli_when_p_above_half() -> None:

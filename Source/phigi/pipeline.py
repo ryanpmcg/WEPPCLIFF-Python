@@ -326,10 +326,12 @@ def phigi_impute_wet_events(
         or getattr(config, "phigi_report", None)
         or ImputationReport(gf=str(config.gf))
     )
+    seed = int(getattr(config, "seed", 42) or 42)
     result = impute_wet_event_characteristics(
         dly_eve_df,
         lat_deg=float(config.lat),
         report=rep,
+        rng=np.random.default_rng(seed + 41),
     )
     config.phigi_report = rep
     return result

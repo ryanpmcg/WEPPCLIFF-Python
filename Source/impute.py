@@ -31,10 +31,13 @@ except ImportError:
 
 
 def _max_iter(fil_df: pd.DataFrame, config) -> int:
-    complete = fil_df.dropna(how="all").shape[0]
+    n_missing_cols = int(fil_df.isna().any(axis=0).sum())
+    if n_missing_cols <= 1:
+        return 1
+    complete = fil_df.dropna(how="any").shape[0]
     total = len(fil_df)
-    max_iter = max(20, int(np.ceil(100 - 100 * complete / max(total, 1))))
-    return min(int(config.io), max_iter)
+    max_iter = max(5, int(np.ceil(50.0 - 50.0 * complete / max(total, 1))))
+    return max(1, min(int(config.io), max_iter))
 
 
 _SKIP_IMPUTE_COLS = {"CLUSTER", "YYYYMMDD", "YYYYMM", "DT_1", "COUNT"}

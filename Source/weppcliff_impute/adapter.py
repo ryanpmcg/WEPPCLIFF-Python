@@ -24,7 +24,7 @@ class ImputeConfig:
     """WEPPCLIFF imputation flags (subset of ``WeppcliffConfig``)."""
 
     im: str = "DEFAULT"
-    io: int = 100
+    io: int = 20
     qi: str = "f"
     iv: str = "f"
     pm: str = "t"
@@ -279,7 +279,10 @@ def _prepare_jomo_matrix(
         where[:, names.index(col)] = False
 
     n_complete = int(np.sum(np.all(~np.isnan(matrix), axis=1)))
-    maxit = adaptive_maxit(n_complete, matrix.shape[0], config.io)
+    n_missing_cols = int(np.sum(np.any(where, axis=0)))
+    maxit = adaptive_maxit(
+        n_complete, matrix.shape[0], config.io, n_missing_cols=n_missing_cols
+    )
     _, maxit_cap = resolve_imp_method(
         imp_method,
         im_override=config.im,
@@ -333,11 +336,12 @@ def _run_2l_norm(
     config: ImputeConfig,
 ) -> pd.DataFrame:
     """Unified multilevel imputation with CLUSTER as level-2 indicator."""
-    from Source.weppcliff_impute.setup import dataframe_to_matrix, resolve_imp_method
+    from Source.weppcliff_impute.setup import adaptive_maxit, dataframe_to_matrix, resolve_imp_method
 
     sub, names = _encode_cluster_frame(fil_df, value_cols)
     n_complete = int(sub.notna().all(axis=1).sum())
-    maxit = min(config.io, max(20, int(np.ceil(100 - 100 * n_complete / max(len(sub), 1)))))
+    n_missing_cols = int(sub[value_cols].isna().any(axis=0).sum())
+    maxit = adaptive_maxit(n_complete, len(sub), config.io, n_missing_cols=n_missing_cols)
 
     matrix, specs = dataframe_to_matrix(sub, names)
     method_str, maxit_cap = resolve_imp_method(
@@ -383,7 +387,7 @@ def _config_from_any(config: ImputeConfig | Any | None) -> ImputeConfig:
         return config
     return ImputeConfig(
         im=getattr(config, "im", "DEFAULT"),
-        io=int(getattr(config, "io", 100)),
+        io=int(getattr(config, "io", 20)),
         qi=str(getattr(config, "qi", "f")),
         iv=str(getattr(config, "iv", "f")),
         pm=str(getattr(config, "pm", "t")),

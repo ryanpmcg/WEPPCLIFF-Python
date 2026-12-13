@@ -175,7 +175,7 @@ Pure on/off flags marked **flag present** below are **true when present** on the
 | Flag | Name | Default | Options | Description |
 |---|---|---|---|---|
 | `-im` | Impute Method | `DEFAULT` | PyMICE method name | Override default PyMICE imputation method (`midastouch` / `cart`). |
-| `-io` | Iteration Override | `100` | integer `>= 10` | Maximum MICE iteration cap. |
+| `-io` | Iteration Override | `20` | integer `>= 1` | Maximum MICE Gibbs iteration cap (single-column stages automatically use `1`; multi-column scales from `5` to `-io`). |
 | `-qi` | Quick Impute | off | flag present | Use faster iteration settings. |
 | `-iv` | Impute Verbosity | off | flag present | Print per-iteration PyMICE diagnostics. |
 | `-pm` | PyMICE Imputation | off | flag present | Use PyMICE FCS engine instead of simple cluster means. |

@@ -1,0 +1,416 @@
+{
+  "io": 20,
+  "method": "midastouch_vs_phigi",
+  "single_seed_all_scenarios": {
+    "holdout_random": {
+      "pymice_st": {
+        "elapsed_s": 49.0,
+        "rmse_min": 6.24,
+        "rmse_max": 7.58,
+        "rmse_sorad": 149.0,
+        "rmse_wvel": 2.32,
+        "rmse_wdir": 93.8,
+        "rmse_dp": 7.88,
+        "event_acc": 0.566,
+        "wet_days_true": 230,
+        "wet_days_pred": 210,
+        "holdout_mass_ratio": 0.45,
+        "i30_rel_bias": 0.276,
+        "wet_depth_rel_bias": 0.507,
+        "notes": [
+          "wet_days(true=230, pred=210); mean_I30(true=9.69, pred=7.02); mean_wet_depth(true=10.52, pred=5.18)"
+        ]
+      },
+      "phigi": {
+        "elapsed_s": 25.3,
+        "rmse_min": 5.69,
+        "rmse_max": 6.78,
+        "rmse_sorad": 100.0,
+        "rmse_wvel": 1.74,
+        "rmse_wdir": 72.2,
+        "rmse_dp": 7.27,
+        "event_acc": 0.594,
+        "wet_days_true": 230,
+        "wet_days_pred": 242,
+        "holdout_mass_ratio": 0.921,
+        "i30_rel_bias": 0.694,
+        "wet_depth_rel_bias": 0.125,
+        "notes": [
+          "wet_days(true=230, pred=242); mean_I30(true=9.69, pred=2.97); mean_wet_depth(true=10.52, pred=9.21)"
+        ]
+      }
+    },
+    "sorad_corrupt_summer": {
+      "pymice_st": {
+        "elapsed_s": 30.2,
+        "rmse_min": 1.44,
+        "rmse_max": 1.97,
+        "rmse_sorad": 583.2,
+        "rmse_wvel": 0.53,
+        "rmse_wdir": 27.5,
+        "rmse_dp": 1.66,
+        "event_acc": 0.959,
+        "wet_days_true": 52,
+        "wet_days_pred": 46,
+        "holdout_mass_ratio": 0.427,
+        "i30_rel_bias": 0.488,
+        "wet_depth_rel_bias": 0.517,
+        "notes": [
+          "wet_days(true=52, pred=46); mean_I30(true=21.90, pred=11.21); mean_wet_depth(true=8.62, pred=4.16)"
+        ]
+      },
+      "phigi": {
+        "elapsed_s": 15.5,
+        "rmse_min": 1.0,
+        "rmse_max": 1.38,
+        "rmse_sorad": 578.2,
+        "rmse_wvel": 0.35,
+        "rmse_wdir": 19.7,
+        "rmse_dp": 1.28,
+        "event_acc": 0.961,
+        "wet_days_true": 52,
+        "wet_days_pred": 51,
+        "holdout_mass_ratio": 1.279,
+        "i30_rel_bias": 0.84,
+        "wet_depth_rel_bias": 0.304,
+        "notes": [
+          "wet_days(true=52, pred=51); mean_I30(true=21.90, pred=3.50); mean_wet_depth(true=8.62, pred=11.24)"
+        ]
+      }
+    },
+    "seasonal_gap": {
+      "pymice_plain": {
+        "elapsed_s": 26.0,
+        "rmse_min": 4.61,
+        "rmse_max": 6.13,
+        "rmse_sorad": 156.1,
+        "rmse_wvel": 1.71,
+        "rmse_wdir": 76.5,
+        "rmse_dp": 5.01,
+        "event_acc": 0.633,
+        "wet_days_true": 21,
+        "wet_days_pred": 15,
+        "holdout_mass_ratio": 0.437,
+        "i30_rel_bias": 0.107,
+        "wet_depth_rel_bias": 0.388,
+        "notes": [
+          "wet_days(true=21, pred=15); mean_I30(true=12.92, pred=11.54); mean_wet_depth(true=5.98, pred=3.66)"
+        ]
+      },
+      "pymice_st": {
+        "elapsed_s": 27.8,
+        "rmse_min": 4.61,
+        "rmse_max": 6.13,
+        "rmse_sorad": 156.1,
+        "rmse_wvel": 1.71,
+        "rmse_wdir": 76.5,
+        "rmse_dp": 5.01,
+        "event_acc": 0.65,
+        "wet_days_true": 21,
+        "wet_days_pred": 14,
+        "holdout_mass_ratio": 0.37,
+        "i30_rel_bias": 0.563,
+        "wet_depth_rel_bias": 0.446,
+        "notes": [
+          "wet_days(true=21, pred=14); mean_I30(true=12.92, pred=5.64); mean_wet_depth(true=5.98, pred=3.31)"
+        ]
+      },
+      "phigi": {
+        "elapsed_s": 14.0,
+        "rmse_min": 4.64,
+        "rmse_max": 6.03,
+        "rmse_sorad": 142.6,
+        "rmse_wvel": 1.3,
+        "rmse_wdir": 59.2,
+        "rmse_dp": 6.43,
+        "event_acc": 0.483,
+        "wet_days_true": 21,
+        "wet_days_pred": 20,
+        "holdout_mass_ratio": 1.591,
+        "i30_rel_bias": 0.673,
+        "wet_depth_rel_bias": 0.67,
+        "notes": [
+          "wet_days(true=21, pred=20); mean_I30(true=12.92, pred=4.23); mean_wet_depth(true=5.98, pred=9.98)"
+        ]
+      }
+    },
+    "sparse_donors": {
+      "pymice_st": {
+        "elapsed_s": 32.1,
+        "rmse_min": 8.96,
+        "rmse_max": 9.38,
+        "rmse_sorad": 64.2,
+        "rmse_wvel": 2.65,
+        "rmse_wdir": 86.5,
+        "rmse_dp": 11.32,
+        "event_acc": 0.468,
+        "wet_days_true": 61,
+        "wet_days_pred": 56,
+        "holdout_mass_ratio": 0.414,
+        "i30_rel_bias": 0.139,
+        "wet_depth_rel_bias": 0.549,
+        "notes": [
+          "wet_days(true=61, pred=56); mean_I30(true=4.03, pred=3.47); mean_wet_depth(true=7.17, pred=3.23)"
+        ]
+      },
+      "phigi": {
+        "elapsed_s": 15.3,
+        "rmse_min": 5.97,
+        "rmse_max": 6.03,
+        "rmse_sorad": 44.3,
+        "rmse_wvel": 2.04,
+        "rmse_wdir": 61.1,
+        "rmse_dp": 7.8,
+        "event_acc": 0.56,
+        "wet_days_true": 61,
+        "wet_days_pred": 57,
+        "holdout_mass_ratio": 1.233,
+        "i30_rel_bias": 0.269,
+        "wet_depth_rel_bias": 0.32,
+        "notes": [
+          "wet_days(true=61, pred=57); mean_I30(true=4.03, pred=2.95); mean_wet_depth(true=7.17, pred=9.47)"
+        ]
+      }
+    }
+  },
+  "multiseed_3": {
+    "holdout_random": [
+      {
+        "seed": 0,
+        "pymice_st": {
+          "elapsed_s": 51.1,
+          "rmse_min": 6.15,
+          "rmse_max": 7.57,
+          "rmse_sorad": 144.3,
+          "rmse_wvel": 2.39,
+          "rmse_wdir": 95.5,
+          "rmse_dp": 8.03,
+          "event_acc": 0.538,
+          "wet_days_true": 239,
+          "wet_days_pred": 221,
+          "holdout_mass_ratio": 0.558,
+          "i30_rel_bias": 0.107,
+          "wet_depth_rel_bias": 0.397,
+          "notes": [
+            "wet_days(true=239, pred=221); mean_I30(true=9.82, pred=8.77); mean_wet_depth(true=9.36, pred=5.65)"
+          ]
+        },
+        "phigi": {
+          "elapsed_s": 27.0,
+          "rmse_min": 5.73,
+          "rmse_max": 6.92,
+          "rmse_sorad": 99.3,
+          "rmse_wvel": 1.78,
+          "rmse_wdir": 76.2,
+          "rmse_dp": 7.02,
+          "event_acc": 0.568,
+          "wet_days_true": 239,
+          "wet_days_pred": 226,
+          "holdout_mass_ratio": 1.047,
+          "i30_rel_bias": 0.626,
+          "wet_depth_rel_bias": 0.108,
+          "notes": [
+            "wet_days(true=239, pred=226); mean_I30(true=9.82, pred=3.68); mean_wet_depth(true=9.36, pred=10.37)"
+          ]
+        }
+      },
+      {
+        "seed": 42,
+        "pymice_st": {
+          "elapsed_s": 49.1,
+          "rmse_min": 6.24,
+          "rmse_max": 7.58,
+          "rmse_sorad": 149.0,
+          "rmse_wvel": 2.32,
+          "rmse_wdir": 93.8,
+          "rmse_dp": 7.88,
+          "event_acc": 0.568,
+          "wet_days_true": 230,
+          "wet_days_pred": 211,
+          "holdout_mass_ratio": 0.458,
+          "i30_rel_bias": 0.244,
+          "wet_depth_rel_bias": 0.5,
+          "notes": [
+            "wet_days(true=230, pred=211); mean_I30(true=9.69, pred=7.32); mean_wet_depth(true=10.52, pred=5.25)"
+          ]
+        },
+        "phigi": {
+          "elapsed_s": 27.1,
+          "rmse_min": 5.69,
+          "rmse_max": 6.78,
+          "rmse_sorad": 100.0,
+          "rmse_wvel": 1.74,
+          "rmse_wdir": 72.2,
+          "rmse_dp": 7.27,
+          "event_acc": 0.594,
+          "wet_days_true": 230,
+          "wet_days_pred": 242,
+          "holdout_mass_ratio": 0.921,
+          "i30_rel_bias": 0.694,
+          "wet_depth_rel_bias": 0.125,
+          "notes": [
+            "wet_days(true=230, pred=242); mean_I30(true=9.69, pred=2.97); mean_wet_depth(true=10.52, pred=9.21)"
+          ]
+        }
+      },
+      {
+        "seed": 99,
+        "pymice_st": {
+          "elapsed_s": 53.0,
+          "rmse_min": 6.42,
+          "rmse_max": 7.63,
+          "rmse_sorad": 147.5,
+          "rmse_wvel": 2.42,
+          "rmse_wdir": 91.3,
+          "rmse_dp": 7.96,
+          "event_acc": 0.51,
+          "wet_days_true": 245,
+          "wet_days_pred": 251,
+          "holdout_mass_ratio": 0.469,
+          "i30_rel_bias": 0.331,
+          "wet_depth_rel_bias": 0.542,
+          "notes": [
+            "wet_days(true=245, pred=251); mean_I30(true=10.80, pred=7.23); mean_wet_depth(true=8.25, pred=3.78)"
+          ]
+        },
+        "phigi": {
+          "elapsed_s": 28.0,
+          "rmse_min": 5.44,
+          "rmse_max": 6.37,
+          "rmse_sorad": 105.9,
+          "rmse_wvel": 1.67,
+          "rmse_wdir": 73.6,
+          "rmse_dp": 6.86,
+          "event_acc": 0.571,
+          "wet_days_true": 245,
+          "wet_days_pred": 240,
+          "holdout_mass_ratio": 1.297,
+          "i30_rel_bias": 0.687,
+          "wet_depth_rel_bias": 0.324,
+          "notes": [
+            "wet_days(true=245, pred=240); mean_I30(true=10.80, pred=3.38); mean_wet_depth(true=8.25, pred=10.92)"
+          ]
+        }
+      }
+    ],
+    "seasonal_gap": [
+      {
+        "seed": 0,
+        "pymice_st": {
+          "elapsed_s": 28.3,
+          "rmse_min": 4.3,
+          "rmse_max": 6.28,
+          "rmse_sorad": 183.4,
+          "rmse_wvel": 1.79,
+          "rmse_wdir": 112.8,
+          "rmse_dp": 5.14,
+          "event_acc": 0.6,
+          "wet_days_true": 15,
+          "wet_days_pred": 17,
+          "holdout_mass_ratio": 0.783,
+          "i30_rel_bias": 0.597,
+          "wet_depth_rel_bias": 0.309,
+          "notes": [
+            "wet_days(true=15, pred=17); mean_I30(true=20.45, pred=8.25); mean_wet_depth(true=10.19, pred=7.04)"
+          ]
+        },
+        "phigi": {
+          "elapsed_s": 13.6,
+          "rmse_min": 5.48,
+          "rmse_max": 6.32,
+          "rmse_sorad": 148.8,
+          "rmse_wvel": 1.3,
+          "rmse_wdir": 99.5,
+          "rmse_dp": 6.47,
+          "event_acc": 0.65,
+          "wet_days_true": 15,
+          "wet_days_pred": 14,
+          "holdout_mass_ratio": 0.742,
+          "i30_rel_bias": 0.771,
+          "wet_depth_rel_bias": 0.205,
+          "notes": [
+            "wet_days(true=15, pred=14); mean_I30(true=20.45, pred=4.68); mean_wet_depth(true=10.19, pred=8.11)"
+          ]
+        }
+      },
+      {
+        "seed": 42,
+        "pymice_st": {
+          "elapsed_s": 28.0,
+          "rmse_min": 4.61,
+          "rmse_max": 6.13,
+          "rmse_sorad": 156.1,
+          "rmse_wvel": 1.71,
+          "rmse_wdir": 76.5,
+          "rmse_dp": 5.01,
+          "event_acc": 0.65,
+          "wet_days_true": 21,
+          "wet_days_pred": 14,
+          "holdout_mass_ratio": 0.37,
+          "i30_rel_bias": 0.563,
+          "wet_depth_rel_bias": 0.446,
+          "notes": [
+            "wet_days(true=21, pred=14); mean_I30(true=12.92, pred=5.64); mean_wet_depth(true=5.98, pred=3.31)"
+          ]
+        },
+        "phigi": {
+          "elapsed_s": 13.9,
+          "rmse_min": 4.64,
+          "rmse_max": 6.03,
+          "rmse_sorad": 142.6,
+          "rmse_wvel": 1.3,
+          "rmse_wdir": 59.2,
+          "rmse_dp": 6.43,
+          "event_acc": 0.483,
+          "wet_days_true": 21,
+          "wet_days_pred": 20,
+          "holdout_mass_ratio": 1.591,
+          "i30_rel_bias": 0.673,
+          "wet_depth_rel_bias": 0.67,
+          "notes": [
+            "wet_days(true=21, pred=20); mean_I30(true=12.92, pred=4.23); mean_wet_depth(true=5.98, pred=9.98)"
+          ]
+        }
+      },
+      {
+        "seed": 99,
+        "pymice_st": {
+          "elapsed_s": 28.1,
+          "rmse_min": 3.55,
+          "rmse_max": 4.24,
+          "rmse_sorad": 180.0,
+          "rmse_wvel": 2.24,
+          "rmse_wdir": 99.2,
+          "rmse_dp": 5.4,
+          "event_acc": 0.533,
+          "wet_days_true": 18,
+          "wet_days_pred": 18,
+          "holdout_mass_ratio": 1.306,
+          "i30_rel_bias": 0.218,
+          "wet_depth_rel_bias": 0.306,
+          "notes": [
+            "wet_days(true=18, pred=18); mean_I30(true=9.90, pred=12.06); mean_wet_depth(true=6.65, pred=8.69)"
+          ]
+        },
+        "phigi": {
+          "elapsed_s": 13.7,
+          "rmse_min": 4.48,
+          "rmse_max": 4.55,
+          "rmse_sorad": 115.1,
+          "rmse_wvel": 1.36,
+          "rmse_wdir": 83.5,
+          "rmse_dp": 5.48,
+          "event_acc": 0.617,
+          "wet_days_true": 18,
+          "wet_days_pred": 15,
+          "holdout_mass_ratio": 0.94,
+          "i30_rel_bias": 0.659,
+          "wet_depth_rel_bias": 0.128,
+          "notes": [
+            "wet_days(true=18, pred=15); mean_I30(true=9.90, pred=3.38); mean_wet_depth(true=6.65, pred=7.51)"
+          ]
+        }
+      }
+    ]
+  }
+}

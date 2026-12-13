@@ -31,12 +31,26 @@ def resolve_imp_method(
     return method, maxit_cap
 
 
-def adaptive_maxit(n_complete: int, n_total: int, io_cap: int) -> int:
-    """R WEPPCLIFF formula: more missingness → more iterations (capped by ``io``)."""
+def adaptive_maxit(
+    n_complete: int,
+    n_total: int,
+    io_cap: int,
+    *,
+    n_missing_cols: int | None = None,
+) -> int:
+    """Choose MICE Gibbs iterations from missingness, capped by ``io_cap``.
+
+    Single-column missingness needs only 1 iteration (fixed predictors do not
+    change across Gibbs sweeps). Multi-column missingness scales from 5 to
+    ``io_cap`` (default 20) as incomplete-row fraction grows.
+    """
+    cap = max(1, int(io_cap))
+    if n_missing_cols is not None and n_missing_cols <= 1:
+        return 1
     if n_total <= 0:
-        return 20
+        return min(cap, 20)
     frac = n_complete / n_total
-    return min(int(io_cap), max(20, int(np.ceil(100 - 100 * frac))))
+    return min(cap, max(5, int(np.ceil(50.0 - 50.0 * frac))))
 
 
 def _encode_column(series: pd.Series, name: str) -> tuple[NDArray[np.float64], VariableSpec]:
@@ -113,18 +127,22 @@ def _build_block_methods(
 def _resolve_plan_method_and_maxit(
     matrix: NDArray[np.float64],
     *,
+    where: NDArray[np.bool_],
     imp_method: str,
     io_cap: int,
     quick_impute: bool,
     im_override: str,
 ) -> tuple[str, int]:
     n_complete = int(np.sum(np.all(~np.isnan(matrix), axis=1)))
+    n_missing_cols = int(np.sum(np.any(where, axis=0)))
     method_str, maxit_cap = resolve_imp_method(
         imp_method,
         im_override=im_override,
         quick_impute=quick_impute,
     )
-    maxit = adaptive_maxit(n_complete, matrix.shape[0], io_cap)
+    maxit = adaptive_maxit(
+        n_complete, matrix.shape[0], io_cap, n_missing_cols=n_missing_cols
+    )
     if maxit_cap is not None:
         maxit = min(maxit, maxit_cap)
     return method_str, maxit
@@ -134,7 +152,7 @@ def build_mice_plan(
     df: pd.DataFrame,
     *,
     imp_method: str,
-    io_cap: int = 100,
+    io_cap: int = 20,
     quick_impute: bool = False,
     im_override: str = "DEFAULT",
     use_quickpred: bool = True,
@@ -148,12 +166,16 @@ def build_mice_plan(
     names = list(df.columns)
     matrix, specs = dataframe_to_matrix(df, names)
     where = np.isnan(matrix)
-    method_str, maxit = _resolve_plan_method_and_maxit(
-        matrix, imp_method=imp_method, io_cap=io_cap,
-        quick_impute=quick_impute, im_override=im_override,
-    )
     pred = _build_predictor_matrix(
         matrix, names, use_quickpred=use_quickpred, mincor=mincor, minpuc=minpuc
+    )
+    for skip in skip_impute_columns:
+        j = names.index(skip) if skip in names else -1
+        if j >= 0:
+            where[:, j] = False
+    method_str, maxit = _resolve_plan_method_and_maxit(
+        matrix, where=where, imp_method=imp_method, io_cap=io_cap,
+        quick_impute=quick_impute, im_override=im_override,
     )
     blocks, methods = _build_block_methods(
         names, specs, where,

@@ -67,15 +67,21 @@ def validate_i30_against_donors(
     donor_days: list[pd.DataFrame],
     *,
     min_ratio: float = 0.5,
+    donor_median: float | None = None,
 ) -> EIValidationResult:
     """Gate imputed sustained intensity against donor pool."""
     i30_imp = i30_proxy(imputed_day)
-    donor_i30 = [i30_proxy(d) for d in donor_days if not d.empty]
-    med = float(np.median(donor_i30)) if donor_i30 else i30_imp
+    has_donor = donor_median is not None and np.isfinite(donor_median)
+    if has_donor:
+        med = float(donor_median)  # type: ignore[arg-type]
+    else:
+        donor_i30 = [i30_proxy(d) for d in donor_days if not d.empty]
+        has_donor = bool(donor_i30)
+        med = float(np.median(donor_i30)) if donor_i30 else i30_imp
     ratio = i30_imp / med if med > 1e-9 else 1.0
     warnings: list[str] = []
     passed = True
-    if donor_i30 and ratio < min_ratio:
+    if has_donor and ratio < min_ratio:
         passed = False
         warnings.append(
             f"imputed I30 proxy {i30_imp:.2f} is {ratio:.0%} of donor median {med:.2f} "

@@ -177,7 +177,8 @@ def build_pre_gapfill_data(
 
 
 def _complete_day_mask(daily: pd.DataFrame) -> np.ndarray:
-    cols = [c for c in ALL_DAILY_SCORE_VARS if c in daily.columns]
+    """Days with complete daily weather (both wet and dry days eligible)."""
+    cols = [c for c in DAILY_VARS if c in daily.columns]
     return daily[cols].notna().all(axis=1).to_numpy(dtype=bool)
 
 
@@ -271,7 +272,7 @@ def build_holdout_plan(
 
 
 def apply_holdout_plan(data: WeppcliffData, plan: HoldoutPlan) -> None:
-    """Mask or corrupt slots 5 and 10 in place."""
+    """Mask or corrupt slots 5 and 10 in place, preserving BPS/slot-5 alignment."""
     daily = data.slot_df(10).copy()
     daily["YYYYMMDD"] = coerce_yyyymmdd_series(daily["YYYYMMDD"])
     precip = data.slot_df(5).copy()
@@ -284,21 +285,32 @@ def apply_holdout_plan(data: WeppcliffData, plan: HoldoutPlan) -> None:
 
     if plan.holdout_ymd:
         hold = daily["YYYYMMDD"].isin(plan.holdout_ymd)
-        for col in ALL_DAILY_SCORE_VARS:
+        for col in (*ALL_DAILY_SCORE_VARS, "EMAX", "EMIN"):
             if col in daily.columns:
                 daily.loc[hold, col] = np.nan
         pcp_hold = pcp_ymd.isin(plan.holdout_ymd)
-        if "PRECIP" in precip.columns:
-            precip.loc[pcp_hold, "PRECIP"] = np.nan
+        precip = precip.loc[~pcp_hold].reset_index(drop=True)
+        all_days = set(daily["YYYYMMDD"].astype(str))
+        data.observed_precip_ymd = all_days - set(plan.holdout_ymd)
 
     data[10] = daily
     data[5] = precip
 
 
-def run_gapfill_engine(data: WeppcliffData, *, gf: str) -> WeppcliffData:
+def run_gapfill_engine(
+    data: WeppcliffData,
+    *,
+    gf: str,
+    st: str | None = None,
+    seed: int | None = None,
+) -> WeppcliffData:
     """Execute ``fill_workflow`` with ``-gf phigi`` or ``-gf legacy``."""
     config = get_config()
     config.gf = gf
+    if st is not None:
+        config.st = st
+    if seed is not None:
+        config.seed = int(seed)
     config.apply_runtime_flags()
     config.phigi_report = None
     set_config(config)
@@ -339,51 +351,61 @@ def _wet_holdout_days(truth: TruthSnapshot, ymd_set: set[str]) -> list[str]:
     return wet
 
 
-def _precip_day_frame(pcp: pd.DataFrame, ymd: str) -> pd.DataFrame:
-    frame = pcp.copy()
-    frame["YYYYMMDD"] = as_yyyymmdd_strings(
-        pd.to_datetime(frame["DT_1"], errors="coerce").dt.strftime("%Y%m%d")
-    )
-    rows = frame.loc[frame["YYYYMMDD"] == ymd, ["DT_1", "DUR", "PRECIP"]].copy()
-    if "DUR" in rows.columns:
-        rows["DUR"] = pd.to_numeric(rows["DUR"], errors="coerce").fillna(15.0)
-    rows["PRECIP"] = pd.to_numeric(rows["PRECIP"], errors="coerce").fillna(0.0)
-    return rows.dropna(subset=["DT_1"])
+def _group_precip_by_day(pcp: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Index sub-daily precip rows by YYYYMMDD once for fast I30 scoring."""
+    if pcp.empty or "DT_1" not in pcp.columns:
+        return {}
+    cols = [c for c in ("DT_1", "DUR", "PRECIP") if c in pcp.columns]
+    frame = pcp[cols].copy()
+    dt = pd.to_datetime(frame["DT_1"], errors="coerce")
+    frame = frame.loc[dt.notna()].copy()
+    frame["DT_1"] = dt.loc[dt.notna()]
+    frame["YYYYMMDD"] = as_yyyymmdd_strings(frame["DT_1"].dt.strftime("%Y%m%d"))
+    if "DUR" in frame.columns:
+        frame["DUR"] = pd.to_numeric(frame["DUR"], errors="coerce").fillna(15.0)
+    frame["PRECIP"] = pd.to_numeric(frame["PRECIP"], errors="coerce").fillna(0.0)
+    return {str(k): grp for k, grp in frame.groupby("YYYYMMDD", sort=False)}
 
 
 def _score_i30_ei(
     truth: TruthSnapshot,
     filled: WeppcliffData,
-    wet_days: list[str],
+    score_days: list[str],
 ) -> tuple[float, float, list[str]]:
-    """Mean relative I30 and daily precip-mass bias on wet holdout days."""
-    imputed_pcp = _precip_after_fill(filled)
+    """Distributional I30 and wet-day depth relative bias across holdout days."""
+    truth_by_day = _group_precip_by_day(truth.precip)
+    imp_by_day = _group_precip_by_day(_precip_after_fill(filled))
     notes: list[str] = []
-    i30_biases: list[float] = []
-    ei_biases: list[float] = []
+    t_i30_vals: list[float] = []
+    i_i30_vals: list[float] = []
+    t_depth_vals: list[float] = []
+    i_depth_vals: list[float] = []
 
-    for ymd in wet_days:
-        t_rows = _precip_day_frame(truth.precip, ymd)
-        i_rows = _precip_day_frame(imputed_pcp, ymd)
-        if t_rows.empty or i_rows.empty:
-            continue
-        t_i30 = i30_proxy(t_rows)
-        i_i30 = i30_proxy(i_rows)
-        if t_i30 > 1e-9:
-            i30_biases.append(abs(i_i30 - t_i30) / t_i30)
+    for ymd in score_days:
+        t_rows = truth_by_day.get(ymd)
+        if t_rows is not None and not t_rows.empty and float(t_rows["PRECIP"].sum()) > 1e-9:
+            t_i30_vals.append(i30_proxy(t_rows))
+            t_depth_vals.append(float(t_rows["PRECIP"].sum()))
+        i_rows = imp_by_day.get(ymd)
+        if i_rows is not None and not i_rows.empty and float(i_rows["PRECIP"].sum()) > 1e-9:
+            i_i30_vals.append(i30_proxy(i_rows))
+            i_depth_vals.append(float(i_rows["PRECIP"].sum()))
 
-        t_ke = float(t_rows["PRECIP"].sum())
-        i_ke = float(i_rows["PRECIP"].sum())
-        if t_ke > 1e-9:
-            ei_biases.append(abs(i_ke - t_ke) / t_ke)
+    if not t_i30_vals or not i_i30_vals:
+        notes.append("no wet holdout days with I30 samples")
+        return float("nan"), float("nan"), notes
 
-    if not i30_biases:
-        notes.append("no wet holdout days with I30 pairs")
-    if not ei_biases:
-        notes.append("no wet holdout days with precip-mass pairs")
-
-    i30_bias = float(np.mean(i30_biases)) if i30_biases else float("nan")
-    ei_bias = float(np.mean(ei_biases)) if ei_biases else float("nan")
+    t_i30_mean = float(np.mean(t_i30_vals))
+    i_i30_mean = float(np.mean(i_i30_vals))
+    t_dep_mean = float(np.mean(t_depth_vals))
+    i_dep_mean = float(np.mean(i_depth_vals))
+    i30_bias = abs(i_i30_mean - t_i30_mean) / t_i30_mean if t_i30_mean > 1e-9 else float("nan")
+    ei_bias = abs(i_dep_mean - t_dep_mean) / t_dep_mean if t_dep_mean > 1e-9 else float("nan")
+    notes.append(
+        f"wet_days(true={len(t_i30_vals)}, pred={len(i_i30_vals)}); "
+        f"mean_I30(true={t_i30_mean:.2f}, pred={i_i30_mean:.2f}); "
+        f"mean_wet_depth(true={t_dep_mean:.2f}, pred={i_dep_mean:.2f})"
+    )
     return i30_bias, ei_bias, notes
 
 
@@ -448,7 +470,7 @@ def score_engine(
     daily_rmse = _compute_daily_rmse(truth.daily, dly, ymd_list)
     wet_days = _wet_holdout_days(truth, plan.holdout_ymd)
     precip_scores = _score_daily_precip(truth.daily, dly, ymd_list)
-    i30_bias, ei_bias, er_notes = _score_i30_ei(truth, filled, wet_days)
+    i30_bias, ei_bias, er_notes = _score_i30_ei(truth, filled, sorted(plan.holdout_ymd))
 
     return EngineScore(
         engine=engine,
@@ -538,8 +560,8 @@ def compare_engines_on_kmqe(
     apply_holdout_plan(phigi_data, plan)
     apply_holdout_plan(legacy_data, plan)
 
-    phigi_out = run_gapfill_engine(phigi_data, gf="phigi")
-    legacy_out = run_gapfill_engine(legacy_data, gf="legacy")
+    phigi_out = run_gapfill_engine(phigi_data, gf="phigi", st="t", seed=seed)
+    legacy_out = run_gapfill_engine(legacy_data, gf="legacy", st="f", seed=seed)
 
     phigi_score = score_engine(truth, phigi_out, plan, engine="phigi")
     legacy_score = score_engine(truth, legacy_out, plan, engine="legacy")
