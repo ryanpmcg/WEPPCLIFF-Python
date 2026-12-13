@@ -10,6 +10,8 @@ include requirements.lock
 include weppcliff.py
 include Documentation/Manual.md
 include Documentation/README.md
+include Documentation/WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf
+recursive-include Documentation/Vignettes *.md
 recursive-include priors *
 recursive-include Installer *
 recursive-include Source *.json
@@ -18,6 +20,7 @@ prune Development
 prune Autotest
 prune JOSS-PAPER
 prune Documentation/Planning
+prune Documentation/Vignettes/site
 prune Output
 prune Export
 prune Plots

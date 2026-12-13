@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>01. Getting Started &amp; Install — WEPPCLIFF 2.1 Vignettes</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="index.html">WEPPCLIFF 2.1</a>
+      <div class="brand-sub">Online Vignettes &amp; User Guide</div>
+      <div class="nav-label">Vignettes</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Learning Hub</a></li><li><a href="01-getting-started-and-installation.html" class="active">01. Getting Started &amp; Install</a></li><li><a href="02-your-first-cli-file.html">02. Your First .cli File</a></li><li><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data</a></li><li><a href="04-quality-control-and-gap-filling-phigi.html">04. QC &amp; PHIGI Gap-Filling</a></li><li><a href="05-erosivity-exports-and-reproducible-jobs.html">05. Erosivity, TOML &amp; Batch</a></li><li><a href="06-commercial-pro-workflows-and-gis.html">06. Commercial Pro &amp; GIS</a></li><li><a href="07-troubleshooting-and-faq.html">07. Troubleshooting &amp; FAQ</a></li>
+      </ul>
+      <a class="pdf-btn" href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf" download>Download PDF Backup</a>
+    </aside>
+    <main class="content-wrap">
+      <article>
+        <h1 id="vignette-1-getting-started-installation">Vignette 1: Getting Started &amp; Installation</h1>
+<figure class="vignette-fig"><img src="assets/workflow_pipeline.png" alt="Figure 1. End-to-end WEPPCLIFF 2.1 Core and Pro data pipeline from raw weather records to WEPP .cli, erosivity, QA reports, and GIS exports." /><figcaption>Figure 1. End-to-end WEPPCLIFF 2.1 Core and Pro data pipeline from raw weather records to WEPP .cli, erosivity, QA reports, and GIS exports.</figcaption></figure>
+<blockquote><strong>Audience:</strong> Completely new users — no prior experience with WEPPCLIFF or Python packaging required. <strong>Time:</strong> ~5 minutes.</blockquote>
+<h2 id="what-is-weppcliff">What Is WEPPCLIFF?</h2>
+<p>Soil-erosion and watershed models such as <strong>USDA WEPP</strong>, <strong>CLIGEN</strong>, <strong>RUSLE2</strong>, <strong>SWAT</strong>, and <strong>HEC-HMS</strong> require continuous, gap-free, physically consistent daily and sub-daily weather records. Real weather station records almost always have missing hours, sensor glitches, mismatched units, and format quirks.</p>
+<p><strong>WEPPCLIFF</strong> (<em>WEPP Climate Input File Formatter</em>) automates the entire pipeline from raw station measurements to model-ready climate files:</p>
+<ol><li><strong>Ingests</strong> CSV, TSV, TXT, or existing CLIGEN <code>.cli</code> files (Metric or English units).</li><li><strong>Quality-checks</strong> observations (<code>-qc</code>) for physical limits, spikes, stuck sensors, negative precipitation, and temperature inversions.</li><li><strong>Gap-fills</strong> missing periods using either legacy PyMICE FCS (<code>-pm</code>) or <strong>PHIGI</strong> (<em>Physics-Informed Hierarchical Generative Imputation</em>, <code>-gf phigi</code>) so solar radiation, temperatures, wind, and sub-daily rain intensities remain physically realistic.</li><li><strong>Separates storms &amp; computes erosivity</strong> (<code>-ei</code>, <em>EI<sub>30</sub></em> / R-factor) preserving true <strong>breakpoint</strong> precipitation intensities.</li><li><strong>Exports</strong> validated WEPP/CLIGEN <code>.cli</code> files (checked against Rules 1–7), summary CSV tables, diagnostic plots, and a cryptographic SHA-256 provenance report (<code>Imputation-Report.json</code>).</li></ol>
+<hr />
+<h2 id="which-edition-should-you-install">Which Edition Should You Install?</h2>
+<table><thead><tr><th>Option</th><th>Best For</th><th>Requirements</th></tr></thead><tbody><tr><td><strong>WEPPCLIFF Core (Open Source, AGPL-3.0)</strong></td><td>Academic research, open-source workflows, CLI automation</td><td>Python 3.10+ (Windows, macOS, Linux)</td></tr><tr><td><strong>WEPPCLIFF Pro Standalone Installer (Commercial)</strong></td><td>Engineering firms, agencies, non-Python desktop users</td><td>Windows 10/11 64-bit (<strong>no Python needed</strong>)</td></tr><tr><td><strong>Offline Wheelhouse Bundle</strong></td><td>Air-gapped or corporate-firewalled machines</td><td>Pre-built <code>wheelhouse/</code> folder + Python 3.10+</td></tr></tbody></table>
+<hr />
+<h2 id="option-a-installing-weppcliff-core-windows-macos-linux">Option A: Installing WEPPCLIFF Core (Windows, macOS, Linux)</h2>
+<h3 id="1-check-python-version">1. Check Python Version</h3>
+<p>Open <strong>PowerShell</strong> (Windows) or <strong>Terminal</strong> (macOS/Linux) and verify Python 3.10 or newer is installed:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">python --version
+# Expected: Python 3.10.x, 3.11.x, or 3.12.x</code></pre>
+<p>If Python is not installed, download Python 3.12 from <a href="https://www.python.org/downloads/">python.org</a> (on Windows, check <strong>&quot;Add python.exe to PATH&quot;</strong> during setup).</p>
+<h3 id="2-download-or-clone-weppcliff">2. Download or Clone WEPPCLIFF</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">git clone -b v2.1 https://github.com/ryanpmcg/WEPPCLIFF-Python.git WEPPCLIFF
+cd WEPPCLIFF</code></pre>
+<h3 id="3-run-the-one-click-installer">3. Run the One-Click Installer</h3>
+<p><strong>Windows (PowerShell or Command Prompt):</strong></p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bat">Installer\Install.bat</code></pre>
+<p><strong>macOS / Linux:</strong></p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">chmod +x Installer/Install.sh
+./Installer/Install.sh</code></pre>
+<p>The installer creates an isolated <code>.venv</code> virtual environment, installs all pinned scientific dependencies (<code>pandas</code>, <code>numpy</code>, <code>scipy</code>, <code>matplotlib</code>, <code>pymice-fcs</code>), and installs the <code>weppcliff</code> command.</p>
+<h3 id="4-air-gapped-firewall-restricted-install">4. Air-Gapped / Firewall-Restricted Install</h3>
+<p>If your machine has no internet access, copy the pre-built <code>wheelhouse/</code> folder next to the WEPPCLIFF folder and run:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bat">Installer\Install.bat --locked</code></pre>
+<p><code>Install.bat</code> / <code>Install.sh</code> automatically detects <code>wheelhouse/</code> and installs 100% offline.</p>
+<hr />
+<h2 id="option-b-installing-weppcliff-pro-no-python-required">Option B: Installing WEPPCLIFF Pro (No Python Required)</h2>
+<ol><li>Double-click <strong><code>WEPPCLIFF-Pro-2.1.0-Setup-x64.exe</code></strong>.</li><li>Review and accept the Commercial License Agreement.</li><li>Keep <strong>&quot;Add WEPPCLIFF Pro to user PATH (recommended)&quot;</strong> checked.</li><li>Click <strong>Install</strong>.</li></ol>
+<p>You now have Start Menu shortcuts for:</p>
+<ul><li><strong>WEPPCLIFF Pro Desktop Workbench</strong> (point-and-click GUI)</li><li><strong>WEPPCLIFF Pro Command Prompt</strong> (pre-configured terminal with <code>weppcliff</code> and <code>weppcliff-pro</code>)</li><li><strong>WEPPCLIFF User Manual</strong> and <strong>V&amp;V Technical Reference PDF</strong></li></ul>
+<hr />
+<h2 id="verify-your-installation">Verify Your Installation</h2>
+<p>Activate your virtual environment (if using Core) and verify the CLI responds:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-powershell"># Windows (Core .venv)
+.\.venv\Scripts\Activate.ps1
+
+# macOS / Linux (Core .venv)
+source .venv/bin/activate</code></pre>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff --version
+# Expected: WEPPCLIFF 2.1.0
+
+weppcliff --help</code></pre>
+<p>If you installed WEPPCLIFF Pro:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro --version
+# Expected: WEPPCLIFF Pro 2.1.0</code></pre>
+<hr />
+<h2 id="accepting-the-license-agreement">Accepting the License Agreement</h2>
+<p>Interactive runs prompt you to accept the license on first use. For scripted or batch runs, pass <code>-la y</code> on the command line or set the environment variable once:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-powershell"># PowerShell (current session)
+$env:WEPPCLIFF_ACCEPT_LICENSE = &quot;1&quot;</code></pre>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash"># macOS / Linux
+export WEPPCLIFF_ACCEPT_LICENSE=1</code></pre>
+        <nav class="pager">
+          <div><a href="index.html">&larr; Learning Hub</a></div>
+          <div><a href="02-your-first-cli-file.html">02. Your First .cli File &rarr;</a></div>
+        </nav>
+      </article>
+      <footer class="site-footer">
+        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull; &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">Print-Ready PDF Edition</a>
+      </footer>
+    </main>
+  </div>
+  <script>
+    function copyCode(btn) {
+      const code = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.innerText;
+        btn.innerText = 'Copied!';
+        setTimeout(() => btn.innerText = orig, 1400);
+      });
+    }
+  </script>
+</body>
+</html>

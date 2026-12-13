@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>06. Commercial Pro &amp; GIS — WEPPCLIFF 2.1 Vignettes</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="index.html">WEPPCLIFF 2.1</a>
+      <div class="brand-sub">Online Vignettes &amp; User Guide</div>
+      <div class="nav-label">Vignettes</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Learning Hub</a></li><li><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install</a></li><li><a href="02-your-first-cli-file.html">02. Your First .cli File</a></li><li><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data</a></li><li><a href="04-quality-control-and-gap-filling-phigi.html">04. QC &amp; PHIGI Gap-Filling</a></li><li><a href="05-erosivity-exports-and-reproducible-jobs.html">05. Erosivity, TOML &amp; Batch</a></li><li><a href="06-commercial-pro-workflows-and-gis.html" class="active">06. Commercial Pro &amp; GIS</a></li><li><a href="07-troubleshooting-and-faq.html">07. Troubleshooting &amp; FAQ</a></li>
+      </ul>
+      <a class="pdf-btn" href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf" download>Download PDF Backup</a>
+    </aside>
+    <main class="content-wrap">
+      <article>
+        <h1 id="vignette-6-commercial-pro-workflows-fetch-spatial-donors-qa-reports-gis-desktop-gui">Vignette 6: Commercial Pro Workflows — Fetch, Spatial Donors, QA Reports, GIS &amp; Desktop GUI</h1>
+<blockquote><strong>Audience:</strong> Users of <strong>WEPPCLIFF Pro 2.1</strong> (commercial companion suite). <strong>Goal:</strong> Go from a project latitude/longitude to a validated <code>.cli</code>, client-ready PDF &amp; Word QA reports, and GIS/model exports in minutes — via CLI or Desktop GUI.</blockquote>
+<hr />
+<h2 id="workflow-a-point-and-click-desktop-gui">Workflow A: Point-and-Click Desktop GUI</h2>
+<p>Launch the Desktop Workbench from the Start Menu (<strong>WEPPCLIFF Pro Desktop Workbench</strong>) or terminal:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro gui
+# Or open an existing .cli directly in the Visual QA/QC Workbench:
+weppcliff-pro gui --cli Output/KMQE.cli</code></pre>
+<p>The GUI organizes the entire commercial workflow into 4 tabs:</p>
+<ol><li><strong>Fetch &amp; Spatial Fill</strong> — Discover nearest ASOS stations, fetch &amp; harmonize weather CSVs, or fill multi-week outages from neighboring donor stations.</li><li><strong>Preflight &amp; Run Core</strong> — Run instant preflight checks, save/load <code>job.toml</code> presets, and execute WEPPCLIFF Core with live log output.</li><li><strong>Visual QA/QC Workbench</strong> — Inspect <strong>Monthly Climatology</strong>, <strong>Daily Time Series</strong>, <strong>Year × Month Outage Heatmap</strong>, and <strong>Storm Hyetograph</strong> (cumulative depth + intensity bars) with interactive zoom, pan, and PNG export.</li><li><strong>Reports &amp; GIS Exports</strong> — One-click PDF/DOCX QA reports and RUSLE2 / WEPPcloud / SWAT / HEC-HMS / GIS exports.</li></ol>
+<hr />
+<h2 id="workflow-b-end-to-end-pro-cli-pipeline">Workflow B: End-to-End Pro CLI Pipeline</h2>
+<h3 id="step-1-discover-nearest-stations-to-your-site">Step 1: Discover Nearest Stations to Your Site</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro stations --lat 42.212 --lon -71.114 --limit 5</code></pre>
+<p>Returns the closest NWS/ASOS observing stations ranked by Haversine distance (km) with elevation and coordinates.</p>
+<h3 id="step-2-automatically-fetch-harmonize-climate-data">Step 2: Automatically Fetch &amp; Harmonize Climate Data</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash"># Sub-daily ASOS precip + NASA POWER daily weather (auto-discovers nearest station!)
+weppcliff-pro fetch --lat 42.212 --lon -71.114 \
+  --start 2020-01-01 --end 2023-12-31 -o site_raw.csv
+
+# Or specify station &amp; alternative sources:
+# --precip-source: iem-asos | ghcnd | daymet | prism | nldas2
+# --daily-source:  nasa-power | open-meteo | ghcnd | daymet | prism | nldas2
+weppcliff-pro fetch --station KBOS --daily-source open-meteo \
+  --start 2020-01-01 --end 2023-12-31 -o kbos.csv</code></pre>
+<p>Writes both <code>site_raw.csv</code> and <code>site_raw.meta.json</code> (source URLs, coordinates, and output SHA-256).</p>
+<h3 id="step-3-preflight-validation-before-running-core">Step 3: Preflight Validation (Before Running Core)</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro check site_raw.csv
+# Machine-readable JSON for CI/automation:
+weppcliff-pro check site_raw.csv --json</code></pre>
+<p>Checks required columns, metadata bounds, breakpoint vs. regular-interval detection, missingness rates, temperature inversions, negative precip, unit plausibility (°F vs. °C, Ly/d), and prints exact recommended <code>weppcliff</code> flags.</p>
+<h3 id="step-4-multi-station-spatial-donor-gap-filling-optional-for-long-outages">Step 4: Multi-Station Spatial Donor Gap-Filling (Optional for Long Outages)</h3>
+<p>When a target station has multi-week/multi-month outages, borrow concurrent weather and storm profiles from nearby stations using skill-weighted IDW, monthly bias/normal-ratio calibration, lapse-rate fallback, and circular wind averaging:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro spatial-fill \
+  --target site_raw.csv \
+  --donor neighbor1.csv --donor neighbor2.csv \
+  -o site_filled.csv
+
+# Or auto-discover and fetch the 2 nearest ASOS donors automatically:
+weppcliff-pro spatial-fill --target site_raw.csv --auto-fetch-donors 2 -o site_filled.csv</code></pre>
+<h3 id="step-5-run-weppcliff-core">Step 5: Run WEPPCLIFF Core</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff -d . -f site_filled.csv -o Output -e Export \
+  -qc -id -pm -st -gf phigi -ei -ed 1 -ir --seed 42 -la y</code></pre>
+<h3 id="step-6-generate-client-ready-pdf-word-docx-qaqc-reports">Step 6: Generate Client-Ready PDF &amp; Word (<code>.docx</code>) QA/QC Reports</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro report \
+  --cli Output/KOWD.cli \
+  --export-dir Export \
+  --input-file site_filled.csv \
+  --format both \
+  --project &quot;Watershed Erosion Assessment&quot; \
+  --client &quot;Acme Civil Engineering&quot; \
+  --prepared-by &quot;J. Smith, PE&quot; \
+  -o Reports/KOWD_QA.pdf</code></pre>
+<p>Produces <strong>both</strong> <code>Reports/KOWD_QA.pdf</code> (4-page executive verification PDF) and <code>Reports/KOWD_QA.docx</code> (editable Microsoft Word appendix with styled tables, embedded high-DPI charts, and full SHA-256 provenance audit trail).</p>
+<h3 id="step-7-export-to-rusle2-weppcloud-swat-hec-hms-ogc-gis">Step 7: Export to RUSLE2, WEPPcloud, SWAT, HEC-HMS &amp; OGC GIS</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash"># Export all 5 targets at once:
+weppcliff-pro export --cli Output/KOWD.cli --export-dir Export --target all -o ModelExports/
+
+# Multi-station regional GIS R-factor &amp; precipitation GeoTIFF + GeoPackage:
+weppcliff-pro export --cli Output/STN1.cli --cli Output/STN2.cli --target gis -o RegionalGIS/</code></pre>
+<p>Generates:</p>
+<ul><li><strong>RUSLE2</strong>: monthly climate &amp; <em>EI<sub>30</sub></em> distribution CSV + SI/US R-factor &amp; 10-yr storm JSON</li><li><strong>WEPPcloud</strong>: validated <code>.cli</code> + custom-climate manifest JSON</li><li><strong>SWAT / SWAT+</strong>: <code>pcp</code>, <code>tmp</code>, <code>slr</code> (MJ/m²), <code>wnd</code>, <code>hmd</code> station &amp; index <code>.txt</code> files</li><li><strong>HEC-HMS</strong>: incremental/cumulative hyetograph CSV + daily meteorology CSV</li><li><strong>GIS</strong>: <code>weppcliff_stations.geojson</code>, OGC GeoPackage 1.2 (<code>weppcliff_stations.gpkg</code>), and WGS84 Float32 GeoTIFFs (<code>weppcliff_rfactor_si.tif</code>, <code>weppcliff_annual_precip_mm.tif</code>)</li></ul>
+<h3 id="step-8-native-qgis-arcgis-pro-toolboxes">Step 8: Native QGIS &amp; ArcGIS Pro Toolboxes</h3>
+<ul><li><strong>QGIS</strong>: Processing Toolbox → Scripts → <em>Add Script to Toolbox</em> → select <code>gis/qgis_weppcliff_pro.py</code>.</li><li><strong>ArcGIS Pro</strong>: Catalog → Toolboxes → <em>Add Toolbox</em> → select <code>gis/WEPPCLIFF_Pro.pyt</code>.</li></ul>
+        <nav class="pager">
+          <div><a href="05-erosivity-exports-and-reproducible-jobs.html">&larr; 05. Erosivity, TOML &amp; Batch</a></div>
+          <div><a href="07-troubleshooting-and-faq.html">07. Troubleshooting &amp; FAQ &rarr;</a></div>
+        </nav>
+      </article>
+      <footer class="site-footer">
+        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull; &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">Print-Ready PDF Edition</a>
+      </footer>
+    </main>
+  </div>
+  <script>
+    function copyCode(btn) {
+      const code = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.innerText;
+        btn.innerText = 'Copied!';
+        setTimeout(() => btn.innerText = orig, 1400);
+      });
+    }
+  </script>
+</body>
+</html>

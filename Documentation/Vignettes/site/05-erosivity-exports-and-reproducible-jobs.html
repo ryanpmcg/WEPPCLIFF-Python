@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>05. Erosivity, TOML &amp; Batch — WEPPCLIFF 2.1 Vignettes</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="index.html">WEPPCLIFF 2.1</a>
+      <div class="brand-sub">Online Vignettes &amp; User Guide</div>
+      <div class="nav-label">Vignettes</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Learning Hub</a></li><li><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install</a></li><li><a href="02-your-first-cli-file.html">02. Your First .cli File</a></li><li><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data</a></li><li><a href="04-quality-control-and-gap-filling-phigi.html">04. QC &amp; PHIGI Gap-Filling</a></li><li><a href="05-erosivity-exports-and-reproducible-jobs.html" class="active">05. Erosivity, TOML &amp; Batch</a></li><li><a href="06-commercial-pro-workflows-and-gis.html">06. Commercial Pro &amp; GIS</a></li><li><a href="07-troubleshooting-and-faq.html">07. Troubleshooting &amp; FAQ</a></li>
+      </ul>
+      <a class="pdf-btn" href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf" download>Download PDF Backup</a>
+    </aside>
+    <main class="content-wrap">
+      <article>
+        <h1 id="vignette-5-erosivity-ei30-r-factor-exports-batch-runs-toml-configs">Vignette 5: Erosivity (<em>EI<sub>30</sub></em> / R-Factor), Exports, Batch Runs &amp; TOML Configs</h1>
+<blockquote><strong>Goal:</strong> Separate storms, calculate erosivity indices, automate multi-station runs, and store reproducible project settings in <code>job.toml</code>.</blockquote>
+<h2 id="1-storm-separation-rainfall-erosivity-ei">1. Storm Separation &amp; Rainfall Erosivity (<code>-ei</code>)</h2>
+<p>Enable <code>-ei</code> to separate discrete storms and compute kinetic energy (<em>E</em>), peak 30-minute intensity (<em>I<sub>30</sub></em>), and storm erosivity (<em>EI<sub>30</sub></em>):</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff -d Input -f ASOS_BPT_KMQE.csv -o Output -e Export \
+  -qc -id -pm -st -gf phigi -ei -ee R2 -ed 1 -la y</code></pre>
+<h3 id="key-storm-erosivity-controls">Key Storm &amp; Erosivity Controls</h3>
+<table><thead><tr><th>Flag</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td><code>-ei</code></td><td>off</td><td>Enable storm separation &amp; erosivity calculation</td></tr><tr><td><code>-ee &lt;eq&gt;</code></td><td><code>R2</code></td><td>Kinetic energy equation: <code>R2</code> (RUSLE2), <code>BF</code> (Brown &amp; Foster 1987), <code>MC</code> (McGregor), <code>USLE</code> (Wischmeier &amp; Smith 1978), or <code>ALL</code></td></tr><tr><td><code>-tth &lt;hr&gt;</code></td><td><code>6.0</code></td><td>Dry inter-storm duration threshold (hours) separating independent storms</td></tr><tr><td><code>-dth &lt;mm&gt;</code></td><td><code>1.27</code></td><td>Minimum storm depth threshold (<code>1.27 mm</code> = 0.05 in)</td></tr><tr><td><code>-os</code> / <code>-sod</code></td><td>off / <code>0.5</code></td><td>Omit very small storms below <code>-sod</code> inches (<code>12.7 mm</code> standard USLE cutoff) from EI totals</td></tr></tbody></table>
+<p>Results appear in <code>Export/&lt;STATION&gt;-Storm-Time-Series.csv</code> (storm-by-storm <em>I<sub>30</sub></em> and <em>EI<sub>30</sub></em>), <code>Export/&lt;STATION&gt;-Annual-Time-Series.csv</code> (annual R-factor), and <code>Export/&lt;STATION&gt;-Annual-Average.csv</code>.</p>
+<hr />
+<h2 id="2-controlling-tabular-exports-ed-and-diagnostic-plots-pd">2. Controlling Tabular Exports (<code>-ed</code>) and Diagnostic Plots (<code>-pd</code>)</h2>
+<ul><li><strong><code>-ed 0</code></strong> — Off (<code>.cli</code> file only)</li><li><strong><code>-ed 1</code></strong> — Export <strong>all</strong> CSV tables (precip, storm, breakpoint, daily, monthly/annual series &amp; averages)</li><li><strong><code>-ed 2</code></strong> — Compact binary <code>.npz</code> or <code>.parquet</code> store (<code>-ef npz|parquet</code>)</li><li><strong><code>-ed 3</code>..<code>11</code></strong> — Export a specific individual CSV table (see <code>weppcliff --help</code>)</li><li><strong><code>-pd</code></strong> — Generate PNG diagnostic plots (input series, histograms, monthly/annual/daily bars, storm histograms) inside <code>-p Plots</code></li></ul>
+<hr />
+<h2 id="3-reproducible-project-files-config-jobtoml">3. Reproducible Project Files (<code>--config job.toml</code>)</h2>
+<p>Instead of typing 15 command-line flags on every run, save your project settings in a version-controlled <code>job.toml</code> file:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-toml"># job.toml — Blue Hill Observatory WEPP Climate Preparation
+[weppcliff]
+d = &quot;Input&quot;
+f = &quot;ASOS_BPT_KMQE.csv&quot;
+o = &quot;Output&quot;
+e = &quot;Export&quot;
+u = &quot;m&quot;
+qc = true
+id = true
+pm = true
+st = true
+gf = &quot;phigi&quot;
+ei = true
+ee = &quot;R2&quot;
+ed = 1
+ir = true
+seed = 42
+la = &quot;y&quot;</code></pre>
+<p>Run it with a single command (any CLI flag overrides the TOML default):</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff --config job.toml --log-file Output/run.log</code></pre>
+<hr />
+<h2 id="4-processing-many-stations-in-parallel-batch-mode">4. Processing Many Stations in Parallel (Batch Mode)</h2>
+<p>Omit <code>-f</code> and place multiple station CSVs in <code>-d Input/</code>:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff -d Input -o Output -e Export -mp 4 \
+  -qc -id -pm -st -gf phigi -ei -ed 1 -ir --seed 42 -la y</code></pre>
+<ul><li><code>-mp t</code> uses all available CPU cores; <code>-mp 4</code> caps parallel workers at 4.</li><li>Progress for parallel runs is written to <code>Output/log.txt</code>.</li></ul>
+<hr />
+<h2 id="5-re-processing-existing-cligen-cli-files">5. Re-Processing Existing CLIGEN <code>.cli</code> Files</h2>
+<p>WEPPCLIFF 2.1 can also read an existing <code>.cli</code> file directly as input (e.g., to recompute headers, run QC/PHIGI on gaps, or compute <em>EI<sub>30</sub></em>):</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff -d Output -f KMQE.cli -o Output_Checked -e Export_Checked \
+  -ctr all -cow none -ei -ed 1 -la y</code></pre>
+<ul><li><code>-ctr</code> (<em>CLI Trust Groups</em>): <code>all</code>, <code>none</code>, <code>meta</code>, <code>monthly</code>, <code>daily</code>, <code>precip</code>, <code>storm</code>, <code>bps</code></li><li><code>-cow</code> (<em>CLI Overwrite Groups</em>): choose which sections to recompute from scratch.</li></ul>
+        <nav class="pager">
+          <div><a href="04-quality-control-and-gap-filling-phigi.html">&larr; 04. QC &amp; PHIGI Gap-Filling</a></div>
+          <div><a href="06-commercial-pro-workflows-and-gis.html">06. Commercial Pro &amp; GIS &rarr;</a></div>
+        </nav>
+      </article>
+      <footer class="site-footer">
+        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull; &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">Print-Ready PDF Edition</a>
+      </footer>
+    </main>
+  </div>
+  <script>
+    function copyCode(btn) {
+      const code = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.innerText;
+        btn.innerText = 'Copied!';
+        setTimeout(() => btn.innerText = orig, 1400);
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>02. Your First .cli File — WEPPCLIFF 2.1 Vignettes</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="index.html">WEPPCLIFF 2.1</a>
+      <div class="brand-sub">Online Vignettes &amp; User Guide</div>
+      <div class="nav-label">Vignettes</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Learning Hub</a></li><li><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install</a></li><li><a href="02-your-first-cli-file.html" class="active">02. Your First .cli File</a></li><li><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data</a></li><li><a href="04-quality-control-and-gap-filling-phigi.html">04. QC &amp; PHIGI Gap-Filling</a></li><li><a href="05-erosivity-exports-and-reproducible-jobs.html">05. Erosivity, TOML &amp; Batch</a></li><li><a href="06-commercial-pro-workflows-and-gis.html">06. Commercial Pro &amp; GIS</a></li><li><a href="07-troubleshooting-and-faq.html">07. Troubleshooting &amp; FAQ</a></li>
+      </ul>
+      <a class="pdf-btn" href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf" download>Download PDF Backup</a>
+    </aside>
+    <main class="content-wrap">
+      <article>
+        <h1 id="vignette-2-your-first-wepp-cli-file-in-5-minutes">Vignette 2: Your First WEPP <code>.cli</code> File in 5 Minutes</h1>
+<figure class="vignette-fig"><img src="assets/storm_hyetograph.png" alt="Figure 2. Anatomy of a WEPP breakpoint storm: cumulative rainfall depth, instantaneous intensity, and peak 30-minute window (I30) driving EI30 erosivity." /><figcaption>Figure 2. Anatomy of a WEPP breakpoint storm: cumulative rainfall depth, instantaneous intensity, and peak 30-minute window (I30) driving EI30 erosivity.</figcaption></figure>
+<blockquote><strong>Goal:</strong> Run WEPPCLIFF on the bundled 19-year Blue Hill Observatory ASOS dataset (<code>Input/ASOS_BPT_KMQE.csv</code>), inspect the generated <code>.cli</code> file, and understand every output artifact.</blockquote>
+<h2 id="step-1-run-weppcliff-on-the-sample-dataset">Step 1: Run WEPPCLIFF on the Sample Dataset</h2>
+<p>From your WEPPCLIFF directory (with <code>.venv</code> activated, or using the Pro Command Prompt), run:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff -d Input -f ASOS_BPT_KMQE.csv -o Output -e Export \
+  -qc -id -pm -st -gf phigi -ei -ed 1 -ir --seed 42 -la y</code></pre>
+<h3 id="what-each-flag-does">What Each Flag Does</h3>
+<table><thead><tr><th>Flag</th><th>Meaning</th></tr></thead><tbody><tr><td><code>-d Input</code></td><td>Folder containing your input file</td></tr><tr><td><code>-f ASOS_BPT_KMQE.csv</code></td><td>Input meteorological filename</td></tr><tr><td><code>-o Output</code></td><td>Folder where the <code>.cli</code> file is written</td></tr><tr><td><code>-e Export</code></td><td>Folder where CSV summaries and <code>Imputation-Report.json</code> are written</td></tr><tr><td><code>-qc</code></td><td>Run quality-control checks (physical limits, spikes, stuck sensors)</td></tr><tr><td><code>-id</code></td><td>Impute (gap-fill) missing values</td></tr><tr><td><code>-pm</code></td><td>Use PyMICE multivariate imputation backend</td></tr><tr><td><code>-st</code></td><td>Use storm-template resampling to preserve sub-daily rain intensities</td></tr><tr><td><code>-gf phigi</code></td><td>Use <strong>PHIGI</strong> physics-informed gap-filling engine</td></tr><tr><td><code>-ei</code></td><td>Separate storms and compute erosion indices (<em>EI<sub>30</sub></em> / R-factor)</td></tr><tr><td><code>-ed 1</code></td><td>Export all summary CSV tables (<code>0</code> = off, <code>1</code> = all)</td></tr><tr><td><code>-ir</code></td><td>Write <code>Imputation-Report.json</code> with diagnostics &amp; SHA-256 provenance</td></tr><tr><td><code>--seed 42</code></td><td>Fixed random seed for 100% byte-identical reproducibility</td></tr><tr><td><code>-la y</code></td><td>Accept license agreement non-interactively</td></tr></tbody></table>
+<p>On a typical laptop, this 19-year breakpoint record (89,977 sub-daily rain rows, 6,940 daily rows) finishes in <strong>~20–25 seconds</strong>.</p>
+<hr />
+<h2 id="step-2-inspect-the-generated-outputs">Step 2: Inspect the Generated Outputs</h2>
+<p>Open your <code>Output/</code> and <code>Export/</code> folders:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-text">Output/
+  KMQE.cli                                 &lt;-- Ready for USDA WEPP / CLIGEN!
+
+Export/
+  Imputation-Report.json                   &lt;-- Gap-fill diagnostics &amp; SHA-256 audit
+  KMQE-Annual-Average.csv                  &lt;-- Long-term annual climatology &amp; R-factor
+  KMQE-Annual-Time-Series.csv              &lt;-- Year-by-year totals &amp; annual EI30
+  KMQE-Monthly-Averages.csv                &lt;-- 12-month climatology table
+  KMQE-Monthly-Time-Series.csv             &lt;-- Month-by-month series
+  KMQE-Biweekly-Averages.csv               &lt;-- 26-period biweekly averages
+  KMQE-Daily-Time-Series.csv               &lt;-- Gap-filled daily weather table
+  KMQE-Storm-Time-Series.csv               &lt;-- Separated storm events + I30 &amp; EI30
+  KMQE-Breakpoint-Time-Series.csv          &lt;-- Sub-daily breakpoint series
+  KMQE-Precip-Time-Series.csv              &lt;-- Quality-controlled precip series</code></pre>
+<hr />
+<h2 id="step-3-how-to-read-your-new-cli-file">Step 3: How to Read Your New <code>.cli</code> File</h2>
+<p>Open <code>Output/KMQE.cli</code> in any text editor. Every WEPP breakpoint <code>.cli</code> file has two parts:</p>
+<h3 id="a-15-line-cligen-header">A. 15-Line CLIGEN Header</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-text"> 0.0
+   1   1   1
+   Station: KMQE
+ Latitude Longitude Elevation (m) Obs. Years   Beginning Year  Years Simulated
+  42.2167  -71.1167     199.00          19           2000              19
+ Observed monthly ave max temperature (C)
+   0.8   2.3   7.0  13.2  18.7  23.6  26.6  26.0  22.0  15.2   9.9   3.5
+ Observed monthly ave min temperature (C)
+  -6.6  -5.7  -1.3   3.7   9.0  14.6  17.6  17.4  13.5   7.6   2.6  -3.4
+ Observed monthly ave solar radiation (Langleys/day)
+ 177.4 255.4 369.9 499.9 591.9 651.4 664.6 578.0 462.1 318.2 217.6 163.2
+ Observed monthly ave precipitation (mm)
+ 106.7 128.7 128.1 105.3  95.8  88.6  78.6  84.0  97.1 121.8  97.1 124.6
+  Day Month Year  Breaks  T-Max  T-Min   Rad   W-Vel  W-Dir  T-Dew
+                    (#)    (C)    (C)   (L/d)  (m/s)  (Deg)   (C)</code></pre>
+<p>Check these numbers first — they give an instant sanity check of your site&#x27;s coordinates, elevation, and seasonal cycle!</p>
+<h3 id="b-daily-lines-breakpoint-pairs">B. Daily Lines &amp; Breakpoint Pairs</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-text">    1    1  2000      0     6.1   -2.8 180.4    5.2  230.0   -4.1
+    2    1  2000      4     9.4    1.1 112.0    6.4  195.0    0.5
+ 10.833   0.00
+ 11.000   1.27
+ 11.250   4.57
+ 11.500   6.10</code></pre>
+<ul><li><strong>Dry day (<code>Breaks = 0</code>)</strong>: Just one line with daily <code>T-Max</code>, <code>T-Min</code>, <code>Rad</code> (Langleys/day), <code>W-Vel</code> (m/s), <code>W-Dir</code> (deg), and <code>T-Dew</code> (°C).</li><li><strong>Wet day (<code>Breaks = 4</code>)</strong>: Followed immediately by 4 <code>(time_hours, cumulative_depth_mm)</code> pairs. Here rain began at <code>10.833</code> h (10:50 AM) with <code>0.00 mm</code> and reached <code>6.10 mm</code> cumulative depth by <code>11.500</code> h (11:30 AM).</li></ul>
+<hr />
+<h2 id="step-4-quick-verification-checklist">Step 4: Quick Verification Checklist</h2>
+<p>Before loading <code>KMQE.cli</code> into WEPP, verify:</p>
+<ol><li><strong>Zero CLI errors</strong>: WEPPCLIFF automatically validates Rules 1–7 before writing the <code>.cli</code> file — if the command exited with code <code>0</code>, your <code>.cli</code> passed all hard structural and physical checks.</li><li><strong>Realistic header climatology</strong>: Monthly precipitation for KMQE should sit around <code>78–129 mm/mo</code> (annual total <code>~1,256 mm/yr</code>).</li><li><strong>Check <code>Export/Imputation-Report.json</code></strong>: Confirm <code>confidence_tier</code> is <code>&quot;high&quot;</code> and note the input/output SHA-256 digests for your project audit log.</li></ol>
+        <nav class="pager">
+          <div><a href="01-getting-started-and-installation.html">&larr; 01. Getting Started &amp; Install</a></div>
+          <div><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data &rarr;</a></div>
+        </nav>
+      </article>
+      <footer class="site-footer">
+        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull; &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">Print-Ready PDF Edition</a>
+      </footer>
+    </main>
+  </div>
+  <script>
+    function copyCode(btn) {
+      const code = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.innerText;
+        btn.innerText = 'Copied!';
+        setTimeout(() => btn.innerText = orig, 1400);
+      });
+    }
+  </script>
+</body>
+</html>

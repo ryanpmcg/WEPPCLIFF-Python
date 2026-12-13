@@ -8,7 +8,10 @@ User and developer documentation lives in [`Documentation/`](Documentation/):
 
 | Document | Description |
 |----------|-------------|
-| [Manual.md](Documentation/Manual.md) | CLI flags, arguments, and usage |
+| [Online Vignettes (Learning Hub)](Documentation/Vignettes/index.md) | **New to WEPPCLIFF? Start here:** 7 hands-on vignettes from installation to PHIGI, EI30 & GIS |
+| [Interactive HTML Portal](Documentation/Vignettes/site/index.html) | Self-contained browser edition (auto-deployed via `.github/workflows/docs.yml`) |
+| [User Guide PDF Backup](Documentation/WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf) | Complete 18-page print-ready PDF edition of all vignettes |
+| [Manual.md](Documentation/Manual.md) | Complete CLI flags, arguments, and usage reference |
 | [Tutorial/](Tutorial/) | Step-by-step tutorial and `AutoTutorial.sh` |
 | [Planning/](Documentation/Planning/) | Implementation plans and agent guide |
 | [JOSS-PAPER/](JOSS-PAPER/) | Draft paper on Python gap filling (PyMICE / PHIGI), multiseed tables, new vs legacy features |

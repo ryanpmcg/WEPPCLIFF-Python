@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>07. Troubleshooting &amp; FAQ — WEPPCLIFF 2.1 Vignettes</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="index.html">WEPPCLIFF 2.1</a>
+      <div class="brand-sub">Online Vignettes &amp; User Guide</div>
+      <div class="nav-label">Vignettes</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Learning Hub</a></li><li><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install</a></li><li><a href="02-your-first-cli-file.html">02. Your First .cli File</a></li><li><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data</a></li><li><a href="04-quality-control-and-gap-filling-phigi.html">04. QC &amp; PHIGI Gap-Filling</a></li><li><a href="05-erosivity-exports-and-reproducible-jobs.html">05. Erosivity, TOML &amp; Batch</a></li><li><a href="06-commercial-pro-workflows-and-gis.html">06. Commercial Pro &amp; GIS</a></li><li><a href="07-troubleshooting-and-faq.html" class="active">07. Troubleshooting &amp; FAQ</a></li>
+      </ul>
+      <a class="pdf-btn" href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf" download>Download PDF Backup</a>
+    </aside>
+    <main class="content-wrap">
+      <article>
+        <h1 id="vignette-7-troubleshooting-exit-codes-faq">Vignette 7: Troubleshooting, Exit Codes &amp; FAQ</h1>
+<blockquote><strong>Goal:</strong> Quickly diagnose common errors, understand CLI exit codes, and find answers to frequent questions.</blockquote>
+<h2 id="common-error-messages-decoded">Common Error Messages Decoded</h2>
+<h3 id="1-insufficient-data-at-least-one-full-calendar-year-must-be-available">1. <code>Insufficient Data: At least one full calendar year must be available...</code></h3>
+<ul><li><strong>Cause:</strong> Standard continuous simulation (<code>-sm 1</code>) requires at least one complete <strong>January 1 through December 31</strong> span present in <strong>both</strong> <code>DT_1</code> (precipitation) and <code>DT_3</code> (daily weather). Even missing 4 days at the start or end of a 1-year file leaves 0 full calendar years.</li><li><strong>Fix:</strong></li><li>Extend your download/CSV to include full calendar years (e.g., <code>2020-01-01</code> through <code>2021-12-31</code>), <strong>or</strong></li><li>For short single-storm/sub-year simulations, pass <strong><code>-sm 2</code></strong>.</li></ul>
+<h3 id="2-license-agreement-required-pass-la-y-or-set-weppcliffacceptlicense1">2. <code>License agreement required. Pass &#x27;-la y&#x27; or set WEPPCLIFF_ACCEPT_LICENSE=1.</code></h3>
+<ul><li><strong>Cause:</strong> You ran with <code>--quiet</code> or <code>--no-banner</code> without accepting the license.</li><li><strong>Fix:</strong> Add <code>-la y</code> to the command or set <code>WEPPCLIFF_ACCEPT_LICENSE=1</code> in your environment.</li></ul>
+<h3 id="3-invalid-argument-ed-must-be-specified-as-0-off-1-all">3. <code>Invalid Argument: [-ed] must be specified as &#x27;0&#x27; (off), &#x27;1&#x27; (all)...</code></h3>
+<ul><li><strong>Cause:</strong> <code>-ed</code> takes a numeric code (<code>0</code>–<code>11</code>), not a bare boolean flag.</li><li><strong>Fix:</strong> Pass <code>-ed 1</code> (export all CSVs) or <code>-ed 0</code> (no CSV exports).</li></ul>
+<h3 id="4-cli-validation-failed-depth-decreased">4. <code>CLI validation failed (...): depth decreased ...</code></h3>
+<ul><li><strong>Cause:</strong> Negative precipitation values or non-monotonic cumulative depths entered the pipeline without <code>-qc</code>, or raw cumulative data was passed without <code>-cp</code>.</li><li><strong>Fix:</strong> Enable <code>-qc</code> (and <code>-cp</code> if your input <code>PRECIP</code> column is cumulative rather than incremental). With <code>-verb</code>, WEPPCLIFF also writes <code>&lt;station&gt;.cli.invalid</code> so you can inspect the exact offending day.</li></ul>
+<h3 id="5-no-valid-timestamps-parsed-from-dt1">5. <code>No valid timestamps parsed from DT_1</code></h3>
+<ul><li><strong>Cause:</strong> Your file&#x27;s datetime format does not match the default <code>%Y-%m-%d %H:%M:%S</code> (for example, Excel saved <code>1/5/2023 8:30</code>).</li><li><strong>Fix:</strong> Pass <code>-dtf1 &quot;%m/%d/%Y %H:%M&quot;</code> (and <code>-dtf3</code> if <code>DT_3</code> uses a different format).</li></ul>
+<h3 id="6-unrealistically-low-or-high-temperatures-solar-radiation-in-cli-header">6. Unrealistically Low or High Temperatures / Solar Radiation in <code>.cli</code> Header</h3>
+<ul><li><strong>Cause:</strong> English-unit data (°F, inches, mph) run with default Metric <code>-u m</code>, or <code>SO_RAD</code> left in MJ/m²/day instead of Langleys/day.</li><li><strong>Fix:</strong> Pass <code>-u e</code> for English inputs, and ensure <code>SO_RAD</code> is in <strong>Langleys/day</strong> (<code>1 MJ/m² = 23.9006 Ly</code>).</li></ul>
+<h3 id="7-corporate-firewall-blocks-pip-install-of-pymice-fcs">7. Corporate Firewall Blocks <code>pip install</code> of <code>pymice-fcs</code></h3>
+<ul><li><strong>Cause:</strong> Online Core installation fetches commit-pinned <code>pymice-fcs</code> from GitHub.</li><li><strong>Fix:</strong> Use the offline <code>wheelhouse/</code> bundle (<code>Installer\Install.bat --locked</code>) or the standalone <strong>WEPPCLIFF Pro</strong> Windows installer (<code>WEPPCLIFF-Pro-2.1.0-Setup-x64.exe</code>), which requires neither Python nor internet access.</li></ul>
+<hr />
+<h2 id="cli-exit-codes">CLI Exit Codes</h2>
+<table><thead><tr><th>Exit Code</th><th>Meaning</th></tr></thead><tbody><tr><td><code>0</code></td><td>Success (all <code>.cli</code> Rules 1–7 passed)</td></tr><tr><td><code>1</code></td><td>Runtime error, missing file, insufficient data, or hard CLI validation failure</td></tr><tr><td><code>2</code></td><td>Invalid CLI usage or malformed <code>--config</code> TOML file</td></tr></tbody></table>
+<hr />
+<h2 id="frequently-asked-questions-faq">Frequently Asked Questions (FAQ)</h2>
+<p><strong>Q: Does WEPPCLIFF work in the Southern Hemisphere (<code>LAT &lt; 0</code>)?</strong> Yes. PHIGI L0 astronomy, meteorological season flipping, and Köppen priors automatically adjust for negative latitudes (verified by automated Southern Hemisphere tests).</p>
+<p><strong>Q: Can I run WEPPCLIFF if my station has NO solar radiation (<code>SO_RAD</code>) or dewpoint (<code>DP_TEMP</code>)?</strong> Yes! Run with <code>-id -pm -st -gf phigi -ir</code>. PHIGI computes exact clear-sky radiation <em>R<sup>cs</sup></em> from latitude and day of year (L0) and uses Köppen-calibrated cloud transmittance priors (L1/L3) to reconstruct physically bounded <code>SO_RAD</code> and <code>DP_TEMP</code>.</p>
+<p><strong>Q: How do I guarantee my collaborator gets the exact same <code>.cli</code> file?</strong> Pass <code>--seed 42</code> (or put <code>seed = 42</code> in <code>job.toml</code>) and <code>-ir</code>. Identical inputs + <code>--seed</code> produce <strong>100% byte-identical <code>.cli</code> SHA-256 hashes</strong>, recorded in <code>Imputation-Report.json</code>.</p>
+<p><strong>Q: What is the difference between WEPPCLIFF Core and WEPPCLIFF Pro?</strong> <strong>WEPPCLIFF Core</strong> is open-source (<code>AGPL-3.0-or-later</code>) and contains the complete scientific engine (QC, PyMICE, PHIGI, storm separation, EI30, <code>.cli</code> export &amp; validation). <strong>WEPPCLIFF Pro</strong> is a commercially licensed companion adding zero-Python Windows installers, automated multi-source fetching, preflight checks, multi-station spatial donor filling, PDF/Word QA reports, RUSLE2/WEPPcloud/SWAT/HEC-HMS/GIS bridges, and the Desktop GUI Workbench.</p>
+<hr />
+<h2 id="essential-command-cheat-sheet">Essential Command Cheat Sheet</h2>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash"># Minimal clean run (recommended PHIGI defaults)
+weppcliff -d Input -f STATION.csv -o Output -e Export \
+  -qc -id -pm -st -gf phigi -ei -ed 1 -ir --seed 42 -la y
+
+# English units + 15-min fixed-interval gauge
+weppcliff -d Input -f STATION.csv -o Output -u e -pi 15 -qc -id -pm -st -gf phigi -la y
+
+# Daily-only CLIGEN format (no sub-daily breakpoints)
+weppcliff -d Input -f DAILY.csv -o Output -bf 0 -qc -id -pm -gf phigi -la y
+
+# Reproducible TOML project run
+weppcliff --config job.toml --log-file Output/run.log</code></pre>
+        <nav class="pager">
+          <div><a href="06-commercial-pro-workflows-and-gis.html">&larr; 06. Commercial Pro &amp; GIS</a></div>
+          <div></div>
+        </nav>
+      </article>
+      <footer class="site-footer">
+        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull; &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">Print-Ready PDF Edition</a>
+      </footer>
+    </main>
+  </div>
+  <script>
+    function copyCode(btn) {
+      const code = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.innerText;
+        btn.innerText = 'Copied!';
+        setTimeout(() => btn.innerText = orig, 1400);
+      });
+    }
+  </script>
+</body>
+</html>

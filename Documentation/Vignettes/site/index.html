@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Learning Hub — WEPPCLIFF 2.1 Vignettes</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="index.html">WEPPCLIFF 2.1</a>
+      <div class="brand-sub">Online Vignettes &amp; User Guide</div>
+      <div class="nav-label">Vignettes</div>
+      <ul class="nav-list">
+        <li><a href="index.html" class="active">Learning Hub</a></li><li><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install</a></li><li><a href="02-your-first-cli-file.html">02. Your First .cli File</a></li><li><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data</a></li><li><a href="04-quality-control-and-gap-filling-phigi.html">04. QC &amp; PHIGI Gap-Filling</a></li><li><a href="05-erosivity-exports-and-reproducible-jobs.html">05. Erosivity, TOML &amp; Batch</a></li><li><a href="06-commercial-pro-workflows-and-gis.html">06. Commercial Pro &amp; GIS</a></li><li><a href="07-troubleshooting-and-faq.html">07. Troubleshooting &amp; FAQ</a></li>
+      </ul>
+      <a class="pdf-btn" href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf" download>Download PDF Backup</a>
+    </aside>
+    <main class="content-wrap">
+      <article>
+        <h1 id="weppcliff-21-learning-hub-online-vignettes">WEPPCLIFF 2.1 Learning Hub &amp; Online Vignettes</h1>
+<p>Welcome to the official hands-on guide to <strong>WEPPCLIFF 2.1</strong> — designed to take a completely new user from zero installation to validated WEPP <code>.cli</code> files, physics-informed gap-filling (<strong>PHIGI</strong>), rainfall erosivity (<em>EI<sub>30</sub></em> / R-factor), and commercial GIS/reporting workflows.</p>
+<blockquote><strong>Offline / Print Backup:</strong> A complete, self-contained print-ready PDF edition of all seven vignettes is available at <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf</a>. <strong>Interactive Web Edition:</strong> Open <a href="index.html">site/index.html</a> in any browser (ready for direct GitHub Pages deployment).</blockquote>
+<hr />
+<h2 id="recommended-learning-path">Recommended Learning Path</h2>
+<table><thead><tr><th>Vignette</th><th>Topic</th><th>Time</th><th>Level</th></tr></thead><tbody><tr><td><strong><a href="01-getting-started-and-installation.html">01 — Getting Started &amp; Installation</a></strong></td><td>What WEPPCLIFF does; Windows/macOS/Linux, offline <code>wheelhouse/</code>, and Pro <code>.exe</code> installs</td><td>5 min</td><td>Beginner</td></tr><tr><td><strong><a href="02-your-first-cli-file.html">02 — Your First WEPP <code>.cli</code> File</a></strong></td><td>End-to-end 5-minute walkthrough using the bundled 19-yr KMQE station; reading <code>.cli</code> output</td><td>5 min</td><td>Beginner</td></tr><tr><td><strong><a href="03-preparing-your-own-weather-data.html">03 — Preparing Your Own Weather Data</a></strong></td><td>Input CSV schema, minimal templates, units (Langleys!), breakpoint vs. interval, top 7 pitfalls</td><td>10 min</td><td>Beginner</td></tr><tr><td><strong><a href="04-quality-control-and-gap-filling-phigi.html">04 — Quality Control &amp; PHIGI Gap-Filling</a></strong></td><td><code>-qc</code> filters, choosing an engine, PHIGI L0–L6 explained, <code>--seed</code> determinism &amp; <code>Imputation-Report.json</code></td><td>10 min</td><td>Intermediate</td></tr><tr><td><strong><a href="05-erosivity-exports-and-reproducible-jobs.html">05 — Erosivity, Exports &amp; Batch Runs</a></strong></td><td>Storm separation &amp; <em>EI<sub>30</sub></em>/R-factor (<code>-ei</code>), <code>-ed</code> exports, <code>job.toml</code> configs, parallel <code>-mp</code>, <code>.cli</code> input</td><td>10 min</td><td>Intermediate</td></tr><tr><td><strong><a href="06-commercial-pro-workflows-and-gis.html">06 — Commercial Pro Workflows &amp; GIS</a></strong></td><td>Desktop GUI Workbench, auto-fetchers, preflight checks, spatial donors, PDF/DOCX QA reports, RUSLE2/SWAT/HEC-HMS/GIS</td><td>15 min</td><td>Pro / Commercial</td></tr><tr><td><strong><a href="07-troubleshooting-and-faq.html">07 — Troubleshooting, Exit Codes &amp; FAQ</a></strong></td><td>Common errors decoded, exit codes, Southern Hemisphere &amp; missing-solar FAQ, CLI cheat sheet</td><td>5 min</td><td>Reference</td></tr></tbody></table>
+<hr />
+<h2 id="additional-reference-documentation">Additional Reference Documentation</h2>
+<ul><li><strong>Complete Flag &amp; Technical Reference:</strong> <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python/blob/v2.1/Documentation/Manual.md">Manual.md</a> (all 72 CLI flags, TOML schema, and provenance specification)</li><li><strong>Minimal Input CSV Templates:</strong> <a href="templates/template_breakpoint.csv">template_breakpoint.csv</a> and <a href="templates/template_daily.csv">template_daily.csv</a></li><li><strong>Release Notes:</strong> <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python/blob/v2.1/CHANGELOG.md">CHANGELOG.md</a></li><li><strong>Commercial Licensing:</strong> <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python/blob/v2.1/COMMERCIAL_LICENSE.md">COMMERCIAL_LICENSE.md</a></li></ul>
+        <nav class="pager">
+          <div></div>
+          <div><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install &rarr;</a></div>
+        </nav>
+      </article>
+      <footer class="site-footer">
+        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull; &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">Print-Ready PDF Edition</a>
+      </footer>
+    </main>
+  </div>
+  <script>
+    function copyCode(btn) {
+      const code = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.innerText;
+        btn.innerText = 'Copied!';
+        setTimeout(() => btn.innerText = orig, 1400);
+      });
+    }
+  </script>
+</body>
+</html>

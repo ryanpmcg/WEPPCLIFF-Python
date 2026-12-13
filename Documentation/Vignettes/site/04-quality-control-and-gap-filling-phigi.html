@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>04. QC &amp; PHIGI Gap-Filling — WEPPCLIFF 2.1 Vignettes</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="index.html">WEPPCLIFF 2.1</a>
+      <div class="brand-sub">Online Vignettes &amp; User Guide</div>
+      <div class="nav-label">Vignettes</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Learning Hub</a></li><li><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install</a></li><li><a href="02-your-first-cli-file.html">02. Your First .cli File</a></li><li><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data</a></li><li><a href="04-quality-control-and-gap-filling-phigi.html" class="active">04. QC &amp; PHIGI Gap-Filling</a></li><li><a href="05-erosivity-exports-and-reproducible-jobs.html">05. Erosivity, TOML &amp; Batch</a></li><li><a href="06-commercial-pro-workflows-and-gis.html">06. Commercial Pro &amp; GIS</a></li><li><a href="07-troubleshooting-and-faq.html">07. Troubleshooting &amp; FAQ</a></li>
+      </ul>
+      <a class="pdf-btn" href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf" download>Download PDF Backup</a>
+    </aside>
+    <main class="content-wrap">
+      <article>
+        <h1 id="vignette-4-quality-control-physics-informed-gap-filling-phigi">Vignette 4: Quality Control &amp; Physics-Informed Gap-Filling (PHIGI)</h1>
+<figure class="vignette-fig"><img src="assets/phigi_climatology.png" alt="Figure 3. Station monthly climatology envelope (left) and the 7-layer Physics-Informed Hierarchical Gap Imputation (PHIGI) architecture (right)." /><figcaption>Figure 3. Station monthly climatology envelope (left) and the 7-layer Physics-Informed Hierarchical Gap Imputation (PHIGI) architecture (right).</figcaption></figure>
+<blockquote><strong>Goal:</strong> Understand how WEPPCLIFF cleans sensor errors (<code>-qc</code>), choose the right gap-filling engine, and interpret <code>Imputation-Report.json</code>.</blockquote>
+<h2 id="part-1-automated-quality-control-qc">Part 1: Automated Quality Control (<code>-qc</code>)</h2>
+<p>Passing <code>-qc</code> runs a two-stage quality-control filter before gap-filling:</p>
+<ol><li><strong>Physical Limits (<code>-qcop p</code> or default <code>-qcop b</code>)</strong>: - Rejects impossible values (e.g., <code>PRECIP &lt; 0</code> or <code>&gt; 2000 mm</code>, <code>SO_RAD &lt; 0</code>, <code>W_VEL &lt; 0</code>, out-of-range temperatures) and replaces them with <code>NA</code> for downstream gap-filling. - Enforces rate-of-change limits between consecutive observations.</li><li><strong>Statistical Anomaly Checks (<code>-qcop e</code> or default <code>-qcop b</code>)</strong>: - <strong>Streak check (<code>-strth</code>)</strong>: flags flatlined/stuck sensors repeating identical values. - <strong>Spike check (<code>-chkth</code>, <code>-spkth</code>)</strong>: flags sudden single-step unphysical jumps. - <strong>Stick check (<code>-stkth</code>)</strong>: flags repeated QC failures.</li></ol>
+<hr />
+<h2 id="part-2-choosing-a-gap-filling-engine-id">Part 2: Choosing a Gap-Filling Engine (<code>-id</code>)</h2>
+<p>When <code>-id</code> is enabled, WEPPCLIFF offers four tiers of gap-filling sophistication:</p>
+<table><thead><tr><th>Engine</th><th>CLI Flags</th><th>How It Works</th><th>When to Use</th></tr></thead><tbody><tr><td><strong>Cluster Mean (Fallback)</strong></td><td><code>-id</code> <em>(without <code>-pm</code>)</em></td><td>Replaces NAs with calendar-cluster means</td><td>Quick legacy baseline only; smooths extremes</td></tr><tr><td><strong>Staged PyMICE FCS</strong></td><td><code>-id -pm</code></td><td>Multivariate MICE (<code>midastouch</code>) within seasonal/monthly clusters</td><td>Closest match to original R WEPPCLIFF</td></tr><tr><td><strong>PyMICE + Storm Templates</strong></td><td><code>-id -pm -st</code></td><td>Adds sub-daily storm donor resampling to protect <em>I<sub>30</sub></em> / <em>EI<sub>30</sub></em></td><td>Legacy MICE workflows needing accurate erosivity</td></tr><tr><td><strong>PHIGI (Recommended)</strong></td><td><code>-id -pm -st -gf phigi -ir</code></td><td><strong>Physics-Informed Hierarchical Generative Imputation (L0–L6)</strong></td><td><strong>Recommended default for all v2.1 production work</strong></td></tr></tbody></table>
+<hr />
+<h2 id="part-3-how-phigi-works-plain-english-guide-to-l0l6">Part 3: How PHIGI Works (Plain-English Guide to L0–L6)</h2>
+<p>Standard MICE treats solar radiation, temperature, wind direction, and precipitation as generic continuous columns. PHIGI fixes four structural failure modes:</p>
+<table><thead><tr><th>Layer</th><th>Name</th><th>What It Does</th></tr></thead><tbody><tr><td><strong>L0</strong></td><td>Astronomical Clear-Sky</td><td>Computes exact top-of-atmosphere / clear-sky radiation <em>R<sup>cs</sup>(lat, doy)</em> from orbital geometry — never invents impossible sunlight.</td></tr><tr><td><strong>L1</strong></td><td>Köppen-Geiger Priors</td><td>Auto-detects climate zone (<code>-kg AUTO</code>) and loads calibrated regional priors for resilience when local observations are sparse (or 100% missing, like <code>SO_RAD</code> in GHCNd!).</td></tr><tr><td><strong>L2</strong></td><td>Weather-Type Mixtures</td><td>Fits seasonal synoptic weather regimes (e.g., clear/warm vs. overcast/wet days) so imputed variables stay mutually consistent.</td></tr><tr><td><strong>L3</strong></td><td>Directed Daily Posterior</td><td>Imputes cloud transmittance <em>τ = SO_RAD / R<sup>cs</sup></em> (with <code>-tauqc</code>), reconstructs <code>SO_RAD</code>, then imputes <code>Tmax</code>/<code>Tmin</code> (enforcing <em>T<sub>min</sub> ≤ T<sub>max</sub></em>), <code>Tdew</code> (<em>≤ T<sub>max</sub></em>), and circular wind vectors.</td></tr><tr><td><strong>L4</strong></td><td>Precipitation Hurdle</td><td>Two-stage wet/dry Bernoulli occurrence followed by wet-day depth/storm count — avoids turning dry days wet or causing donor drift.</td></tr><tr><td><strong>L5</strong></td><td>Storm-Template Generator</td><td>Resamples observed sub-daily storm profiles (with overlap trimming <code>DUR &lt;= ANT</code> and 24-h clamping) so peak 30-min intensity <em>I<sub>30</sub></em> and <em>EI<sub>30</sub></em> remain realistic.</td></tr><tr><td><strong>L6</strong></td><td>Validation &amp; Audit</td><td>Enforces Rules 1–7 on <code>.cli</code> output and writes <code>Imputation-Report.json</code>.</td></tr></tbody></table>
+<hr />
+<h2 id="part-4-reproducibility-reading-imputation-reportjson">Part 4: Reproducibility &amp; Reading <code>Imputation-Report.json</code></h2>
+<p>Always pass <code>--seed &lt;int&gt;</code> (default <code>42</code>) and <code>-ir</code> in production runs:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff -d Input -f ASOS_BPT_KMQE.csv -o Output -e Export \
+  -qc -id -pm -st -gf phigi -ir --seed 42 -la y</code></pre>
+<p>Two runs with <code>--seed 42</code> produce <strong>byte-for-byte identical <code>.cli</code> SHA-256 hashes</strong>.</p>
+<p>Open <code>Export/Imputation-Report.json</code> to inspect what PHIGI did:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-json">{
+  &quot;engine&quot;: &quot;phigi&quot;,
+  &quot;layers_used&quot;: [&quot;L0&quot;, &quot;L1&quot;, &quot;L2&quot;, &quot;L3_tau&quot;, &quot;L4&quot;, &quot;L5&quot;, &quot;L6&quot;],
+  &quot;confidence_tier&quot;: &quot;high&quot;,
+  &quot;koppen_zone&quot;: &quot;Dfb&quot;,
+  &quot;n_sorad_imputed&quot;: 195,
+  &quot;n_temp_imputed&quot;: 192,
+  &quot;n_moisture_wind_imputed&quot;: 398,
+  &quot;n_event_imputed&quot;: 0,
+  &quot;n_dry_days_enforced&quot;: 4376,
+  &quot;provenance&quot;: {
+    &quot;weppcliff_version&quot;: &quot;2.1.0&quot;,
+    &quot;seed&quot;: 42,
+    &quot;input_file&quot;: &quot;ASOS_BPT_KMQE.csv&quot;,
+    &quot;input_sha256&quot;: &quot;fff8f87809b21cc8...&quot;
+  }
+}</code></pre>
+<h3 id="how-to-interpret-confidencetier">How to Interpret <code>confidence_tier</code></h3>
+<ul><li><strong><code>high</code></strong>: Filled primarily from local weather-type donors and local storm templates.</li><li><strong><code>medium</code></strong>: Partially relied on Köppen regional priors (e.g., 100% missing solar radiation) or global fallbacks — review monthly averages carefully.</li><li><strong><code>low</code></strong>: Severe data gaps required parametric or FCS fallback — consider multi-station spatial donor gap-filling (<code>weppcliff-pro spatial-fill</code>, see Vignette 6).</li></ul>
+        <nav class="pager">
+          <div><a href="03-preparing-your-own-weather-data.html">&larr; 03. Preparing Weather Data</a></div>
+          <div><a href="05-erosivity-exports-and-reproducible-jobs.html">05. Erosivity, TOML &amp; Batch &rarr;</a></div>
+        </nav>
+      </article>
+      <footer class="site-footer">
+        WEPPCLIFF 2.1 User Guide &amp; Online Vignettes &bull; &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">Print-Ready PDF Edition</a>
+      </footer>
+    </main>
+  </div>
+  <script>
+    function copyCode(btn) {
+      const code = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.innerText;
+        btn.innerText = 'Copied!';
+        setTimeout(() => btn.innerText = orig, 1400);
+      });
+    }
+  </script>
+</body>
+</html>
