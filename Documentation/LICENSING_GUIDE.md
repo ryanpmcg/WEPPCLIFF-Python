@@ -74,13 +74,13 @@ You **must** obtain a paid Commercial License from Ryan P. McGehee if you want t
 
 | Scenario | License Required | Why |
 | --- | --- | --- |
-| **University researcher or PhD student** running WEPPCLIFF Core for a thesis or journal paper | Community Edition (`AGPL-3.0`) | Free for all compliant use; cite the WEPPCLIFF paper and follow AGPL-3.0 if redistributing modified code. |
-| **Federal, state, or watershed agency** generating `.cli` files internally for watershed assessments | Community Edition (`AGPL-3.0`) or Commercial/Pro | Free under AGPL-3.0 for internal use; Pro optional for automated fetching, QA/QC reports, and support. |
-| **Engineering consulting firm** running WEPPCLIFF Core locally on staff laptops to prepare WEPP inputs for client projects | Community Edition (`AGPL-3.0`) | Internal commercial use without software distribution or network exposure triggers no AGPL-3.0 disclosure. |
-| **Engineering consulting firm** wanting automated NOAA/ASOS/POWER fetching, preflight checks, client-ready PDF/DOCX QA/QC reports, and SHA-256 provenance audit trails | **WEPPCLIFF Pro License** | `weppcliff-pro` is proprietary commercial software and is not available under AGPL-3.0. |
-| **AgTech or hydrology startup** integrating WEPPCLIFF Core into a closed-source paid web portal or cloud API | **Commercial License** (AGPL-3.0 Waiver) | Network exposure triggers AGPL-3.0 §13; a Commercial License waives the requirement to open-source the SaaS platform. |
-| **Environmental software vendor** bundling WEPPCLIFF Core inside a proprietary desktop modeling suite | **Commercial / OEM License** | Redistribution of a combined proprietary product requires an AGPL-3.0 waiver. |
-| **Open-source web platform** hosting WEPPCLIFF Core and publishing its entire platform codebase under AGPL-3.0 | Community Edition (`AGPL-3.0`) | Fully compliant with AGPL-3.0 §13 network source-disclosure terms. |
+| **University researcher or PhD student** running WEPPCLIFF Core for a thesis or journal paper | Community | Free for all compliant use; cite the WEPPCLIFF paper and follow AGPL-3.0 if redistributing modified code. |
+| **Federal, state, or watershed agency** generating `.cli` files internally for watershed assessments | Community or Professional | Free under AGPL-3.0 for internal use; Pro optional for automated fetching, QA/QC reports, and support. |
+| **Engineering consulting firm** running WEPPCLIFF Core locally on staff laptops to prepare WEPP inputs for client projects | Community | Internal commercial use without software distribution or network exposure triggers no AGPL-3.0 disclosure. |
+| **Engineering consulting firm** wanting automated NOAA/ASOS/POWER fetching, preflight checks, client-ready PDF/DOCX QA/QC reports, and SHA-256 provenance audit trails | Professional | `weppcliff-pro` is proprietary commercial software and is not available under AGPL-3.0. |
+| **AgTech or hydrology startup** integrating WEPPCLIFF Core into a closed-source paid web portal or cloud API | Professional | Network exposure triggers AGPL-3.0 §13; a Commercial License waives the requirement to open-source the SaaS platform. |
+| **Environmental software vendor** bundling WEPPCLIFF Core inside a proprietary desktop modeling suite | Professional | Redistribution of a combined proprietary product requires an AGPL-3.0 waiver. |
+| **Open-source web platform** hosting WEPPCLIFF Core and publishing its entire platform codebase under AGPL-3.0 | Community | Fully compliant with AGPL-3.0 §13 network source-disclosure terms. |
 
 ---
 
