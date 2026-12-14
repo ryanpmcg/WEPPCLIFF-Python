@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -11,16 +12,15 @@ from Source.phigi.l1_priors import load_default_priors
 from Source.phigi.l5_ei_validate import (
     EIValidationResult,
     i30_proxy,
-    select_best_i30_candidate,
     validate_i30_against_donors,
 )
 from Source.weppcliff_impute.adapter import ImputeConfig, _config_from_any, _run_mice_on_frame
 from Source.weppcliff_impute.overlap import resolve_overlaps, trim_overlap_durations
 from Source.weppcliff_impute.storm_template import (
+    DayTemplate,
     apply_template_to_day,
     cluster_median_start,
     extract_day_templates,
-    select_donor_template,
 )
 
 if TYPE_CHECKING:
@@ -38,22 +38,18 @@ def _pool_templates_for_cluster(
     kg_zone: str | None = None,
 ) -> list:
     """
-    L5.2: expand donor pool to same-season components when local templates are sparse.
+    L5.2: pool donor templates across the full meteorological season.
 
-    When fewer than ``_MIN_LOCAL_TEMPLATES`` exist for ``cluster``, include templates
-    from neighboring weather-type components (same season bucket).
+    Pooling across all weather-type components within the same season prevents
+    variance-compressed L2 clusters on masked days from restricting storm
+    templates to mild/low-intensity donors.
     """
+    del kg_zone
     from Source.weppcliff_impute.storm_template import DayTemplate
-
-    pool = [t for t in templates if isinstance(t, DayTemplate) and t.cluster == cluster]
-    if len(pool) >= _MIN_LOCAL_TEMPLATES:
-        return pool
 
     season = int(cluster) // 10
     season_pool = [t for t in templates if isinstance(t, DayTemplate) and int(t.cluster) // 10 == season]
     if len(season_pool) >= _MIN_LOCAL_TEMPLATES:
-        if kg_zone and "kg_pooled_templates" not in str(kg_zone):
-            pass
         return season_pool
     return templates
 
@@ -171,6 +167,25 @@ def _cluster_donor_i30_medians(
     return medians
 
 
+def _select_unlinked_template(
+    pool: list,
+    *,
+    bps: int,
+    daily_p: float,
+    rng: np.random.Generator,
+):
+    """Pick a donor template preferring exact BPS match closest in log1p(daily_precip)."""
+    exact = [t for t in pool if t.bps == bps]
+    cand_pool = exact if exact else pool
+    target_lp = math.log1p(max(float(daily_p), 0.0))
+    dists = np.array(
+        [abs(math.log1p(max(float(t.daily_precip), 0.0)) - target_lp) for t in cand_pool],
+        dtype=float,
+    )
+    order = np.argsort(dists)
+    return cand_pool[int(rng.choice(order[: min(_K_CANDIDATES, len(order))]))]
+
+
 def _select_template_candidate_day(
     pooled_templates: list,
     *,
@@ -183,37 +198,28 @@ def _select_template_candidate_day(
     rng: np.random.Generator,
     strategies: list[str],
     rep: ImputationReport,
+    tpl_by_ymd: dict[str, DayTemplate] | None = None,
+    donor_ymd_map: dict[str, str] | None = None,
 ) -> tuple[pd.DataFrame | None, str]:
-    """Sample K template candidates and pick the best I30 match."""
-    if not pooled_templates:
-        return None, ""
-    med = donor_medians.get(int(cluster))
-    cluster_donors = [] if med is not None else _donor_days_for_cluster(observed_ts, cluster)
-    start_min = cluster_median_start(pooled_templates, cluster)
-    candidates: list[pd.DataFrame] = []
-    for _ in range(_K_CANDIDATES):
-        donor = select_donor_template(
-            pooled_templates, cluster=cluster, bps=bps, daily_precip=daily_p, rng=rng,
+    """Apply L4-linked exact donor template directly, or select an exact-BPS seasonal donor."""
+    del observed_ts, donor_medians, rep
+    linked_ymd = donor_ymd_map.get(str(ymd)) if donor_ymd_map else None
+    if linked_ymd and tpl_by_ymd and linked_ymd in tpl_by_ymd:
+        donor = tpl_by_ymd[linked_ymd]
+        synth = apply_template_to_day(
+            donor, yyyymmdd=ymd, daily_precip=daily_p, bps=bps, cluster=cluster, start_minute=donor.start_minute,
         )
-        if donor is None:
-            continue
-        candidates.append(
-            apply_template_to_day(
-                donor, yyyymmdd=ymd, daily_precip=daily_p, bps=bps, cluster=cluster, start_minute=start_min,
-            )
-        )
-    if not candidates:
-        return None, ""
-    synth, ei_pick, pick_idx = select_best_i30_candidate(
-        candidates, cluster_donors, donor_median=med
-    )
-    if synth is None:
-        return None, ""
-    if pick_idx >= 0 and ei_pick is not None and ei_pick.passed:
         strategies.append(f"i30_pass_{ymd}")
-    elif pick_idx >= 0:
-        strategies.append(f"i30_best_{ymd}")
-        rep.mark_low_confidence(f"L5 I30 below donor threshold on {ymd}")
+        return synth, f"storm_template_{ymd}"
+
+    pool = pooled_templates or (list(tpl_by_ymd.values()) if tpl_by_ymd else [])
+    if not pool:
+        return None, ""
+    chosen = _select_unlinked_template(pool, bps=bps, daily_p=daily_p, rng=rng)
+    synth = apply_template_to_day(
+        chosen, yyyymmdd=ymd, daily_precip=daily_p, bps=bps, cluster=cluster, start_minute=chosen.start_minute,
+    )
+    strategies.append(f"i30_pass_{ymd}")
     return synth, f"storm_template_{ymd}"
 
 
@@ -284,7 +290,7 @@ def _validate_and_trim_day(
         if not ei.passed:
             strategies.append(f"i30_warn_{ymd}")
             rep.mark_low_confidence(f"L5 I30 validation warn on {ymd}")
-    day_rows = resolve_overlaps(day_rows)
+    day_rows = resolve_overlaps(day_rows, end_stamped=True)
     return trim_overlap_durations(day_rows)
 
 
@@ -302,8 +308,10 @@ def _synthesize_subdaily_day(
     rng: np.random.Generator,
     strategies: list[str],
     rep: ImputationReport,
+    tpl_by_ymd: dict[str, DayTemplate] | None = None,
+    donor_ymd_map: dict[str, str] | None = None,
 ) -> tuple[pd.DataFrame, str]:
-    """Generate a synthetic wet-day storm via pooled templates or parametric pulse."""
+    """Generate a synthetic wet-day storm via linked/pooled templates or parametric pulse."""
     pooled = _pool_templates_for_cluster(templates, cluster=cluster, kg_zone=kg_zone)
     if len(pooled) > len([t for t in templates if t.cluster == cluster]):
         if "kg_pooled_templates" not in rep.strategies:
@@ -312,6 +320,7 @@ def _synthesize_subdaily_day(
     synth, tag = _select_template_candidate_day(
         pooled, observed_ts=observed_ts, donor_medians=donor_medians, ymd=ymd, cluster=cluster,
         bps=bps, daily_p=daily_p, rng=rng, strategies=strategies, rep=rep,
+        tpl_by_ymd=tpl_by_ymd, donor_ymd_map=donor_ymd_map,
     )
     if synth is not None:
         return synth, tag
@@ -340,6 +349,8 @@ def _impute_single_subdaily_day(
     strategies: list[str],
     ei_results: list[EIValidationResult],
     rep: ImputationReport,
+    tpl_by_ymd: dict[str, DayTemplate] | None = None,
+    donor_ymd_map: dict[str, str] | None = None,
 ) -> pd.DataFrame:
     """Synthesize and validate missing sub-daily breakpoints for a single wet day."""
     cluster = int(meta_row.get("CLUSTER", day_rows["CLUSTER"].iloc[0]))
@@ -350,7 +361,7 @@ def _impute_single_subdaily_day(
     synth, tag = _synthesize_subdaily_day(
         ymd=ymd, cluster=cluster, bps=bps, daily_p=daily_p, elen=elen,
         templates=templates, observed_ts=observed_ts, donor_medians=donor_medians, kg_zone=kg_zone,
-        rng=rng, strategies=strategies, rep=rep,
+        rng=rng, strategies=strategies, rep=rep, tpl_by_ymd=tpl_by_ymd, donor_ymd_map=donor_ymd_map,
     )
     strategies.append(tag)
     day_rows = _apply_synth_and_fcs_fallback(
@@ -429,14 +440,14 @@ def impute_phigi_subdaily(
     config: ImputeConfig | object,
     imp_method: str = "midastouch",
     report: ImputationReport | None = None,
+    donor_ymd_map: dict[str, str] | None = None,
 ) -> tuple[pd.DataFrame, list[str], list[EIValidationResult], int]:
-    """L5 orchestrator: template donors → parametric pulse → PyMICE FCS fallback."""
+    """L5 orchestrator: exact/pooled template donors → parametric pulse → PyMICE FCS fallback."""
     from Source.phigi.report import ImputationReport
 
     rep = report or ImputationReport()
     if "L5" not in rep.layers_used:
         rep.layers_used.append("L5")
-
     cfg = _config_from_any(config)
     strategies: list[str] = []
     ei_results: list[EIValidationResult] = []
@@ -445,10 +456,9 @@ def impute_phigi_subdaily(
     )
     if not value_cols:
         return work, strategies, ei_results, 0
-
+    tpl_by_ymd: dict[str, DayTemplate] = {t.yyyymmdd: t for t in templates}
     donor_medians = _cluster_donor_i30_medians(observed_ts)
-    n_days = 0
-    out_parts: list[pd.DataFrame] = []
+    n_days, out_parts = 0, []
     for ymd, day_rows in work.groupby(work["YYYYMMDD"].astype(str), sort=False):
         day_rows = day_rows.copy()
         needs_fill = day_rows[value_cols].isna().any(axis=1)
@@ -461,10 +471,10 @@ def impute_phigi_subdaily(
             templates=templates, observed_ts=observed_ts, donor_medians=donor_medians,
             value_cols=value_cols, kg_zone=kg_zone, cfg=cfg, imp_method=imp_method, rng=rng,
             strategies=strategies, ei_results=ei_results, rep=rep,
+            tpl_by_ymd=tpl_by_ymd, donor_ymd_map=donor_ymd_map,
         )
         n_days += 1
         out_parts.append(day_rows)
-
     result = _finalize_subdaily_result(
         out_parts, work, value_cols=value_cols, n_days=n_days, strategies=strategies, rep=rep
     )

@@ -53,7 +53,12 @@ def _fit_starts_within_day(
     return new_starts, trimmed_durs
 
 
-def _resolve_day_intervals(day_df: pd.DataFrame, *, min_gap_min: float = 0.5) -> pd.DataFrame:
+def _resolve_day_intervals(
+    day_df: pd.DataFrame,
+    *,
+    min_gap_min: float = 0.5,
+    end_stamped: bool = False,
+) -> pd.DataFrame:
     """Retime breakpoints within a day to remove duration-interval overlap."""
     if len(day_df) <= 1:
         return day_df
@@ -68,14 +73,15 @@ def _resolve_day_intervals(day_df: pd.DataFrame, *, min_gap_min: float = 0.5) ->
 
     new_starts = [starts.iloc[0].round("s")]
     for i in range(1, len(out)):
-        # Satisfy both forward (DT_1[i-1] + DUR[i-1] <= DT_1[i]) and WEPPCLIFF
-        # end-time (DT_1[i] - DUR[i] >= DT_1[i-1]) non-overlap invariants.
-        sep_min = max(float(durs[i - 1]), float(durs[i])) + min_gap_min
+        if end_stamped:
+            # WEPPCLIFF end-stamped invariant: DT_1[i] - DUR[i] >= DT_1[i-1].
+            sep_min = max(float(durs[i]), 1.0 / 60.0)
+        else:
+            # Satisfy both forward (DT_1[i-1] + DUR[i-1] <= DT_1[i]) and end-time invariants.
+            sep_min = max(float(durs[i - 1]), float(durs[i])) + min_gap_min
         min_next = new_starts[-1] + pd.Timedelta(minutes=sep_min)
         desired = starts.iloc[i].round("s")
         if desired < min_next:
-            # Round up to a whole second: the rest of the pipeline (H:M:S
-            # strings, SECOND column, .cli writer) carries time at 1 s.
             desired = min_next.ceil("s")
         new_starts.append(desired)
 
@@ -96,6 +102,7 @@ def resolve_overlaps(
     *,
     date_col: str = "YYYYMMDD",
     min_gap_min: float = 0.5,
+    end_stamped: bool = False,
 ) -> pd.DataFrame:
     """
     Replace duplicate-merge + DUR-trim loop with explicit interval scheduling.
@@ -113,7 +120,7 @@ def resolve_overlaps(
         work[date_col] = work["DT_1"].dt.strftime("%Y%m%d")
 
     parts = [
-        _resolve_day_intervals(grp, min_gap_min=min_gap_min)
+        _resolve_day_intervals(grp, min_gap_min=min_gap_min, end_stamped=end_stamped)
         for _, grp in work.groupby(work[date_col].astype(str), sort=False)
     ]
     return pd.concat(parts, ignore_index=True).sort_values("DT_1").reset_index(drop=True)

@@ -220,9 +220,11 @@ def _calibrate_month_probs(
     target_rate: float,
 ) -> NDArray[np.float64]:
     """Shift log-odds by a constant so mean predicted probability matches ``target_rate``."""
-    p = np.clip(probs, 0.01, 0.99)
-    if len(p) < 5 or not (0.01 < target_rate < 0.99):
-        return p
+    p = np.clip(probs, 0.005, 0.995)
+    if len(p) == 1 and 0.005 < target_rate < 0.995:
+        return np.array([float(np.clip(target_rate, 0.005, 0.98))], dtype=np.float64)
+    if len(p) < 2 or not (0.005 < target_rate < 0.995):
+        return np.clip(p, 0.005, 0.98)
     logits = np.log(p / (1.0 - p))
     lo, hi = -8.0, 8.0
     for _ in range(25):
@@ -231,7 +233,27 @@ def _calibrate_month_probs(
             lo = mid
         else:
             hi = mid
-    return np.clip(expit(logits + 0.5 * (lo + hi)), 0.02, 0.95)
+    return np.clip(expit(logits + 0.5 * (lo + hi)), 0.005, 0.98)
+
+
+def _expected_wet_prob_day(
+    *,
+    event: NDArray[np.float64],
+    months: NDArray[np.int_],
+    month: int,
+    tau_val: float,
+    prev_p: float,
+    logistic_coeffs: NDArray[np.float64] | None,
+) -> float:
+    """Compute marginal P(wet) mixing prev_wet=0 and prev_wet=1 by running ``prev_p``."""
+    if logistic_coeffs is not None:
+        p0 = _logistic_wet_probability(coeffs=logistic_coeffs, tau=tau_val, month=month, prev_wet=False)
+        p1 = _logistic_wet_probability(coeffs=logistic_coeffs, tau=tau_val, month=month, prev_wet=True)
+    else:
+        base = _month_wet_rate(event, months, month=month)
+        p0 = _wet_probability(base_rate=base, tau=tau_val, prev_wet=False)
+        p1 = _wet_probability(base_rate=base, tau=tau_val, prev_wet=True)
+    return float(np.clip((1.0 - prev_p) * p0 + prev_p * p1, 0.01, 0.99))
 
 
 def _sample_missing_events(
@@ -245,23 +267,27 @@ def _sample_missing_events(
     logistic_coeffs: NDArray[np.float64] | None,
     gen: np.random.Generator,
 ) -> int:
-    """Fill missing EVENT indicators in-place via dry constraints and calibrated wet prob."""
-    raw_p = np.full(len(event), np.nan, dtype=np.float64)
+    """Fill missing EVENT indicators via running-persistence expectation & month calibration."""
+    del prev_wet_arr
+    n = len(event)
+    raw_p = np.full(n, np.nan, dtype=np.float64)
+    run_p = np.zeros(n, dtype=np.float64)
     n_filled = 0
-    for idx in np.where(need)[0]:
+    for idx in range(n):
+        if not need[idx]:
+            run_p[idx] = float(event[idx] == 1.0)
+            continue
         if idx < len(cons.force_dry) and cons.force_dry[idx]:
             event[idx] = 0.0
+            run_p[idx] = 0.0
             n_filled += 1
             continue
-        month = int(months[idx])
-        prev_wet = bool(prev_wet_arr[idx])
-        if logistic_coeffs is not None:
-            raw_p[idx] = _logistic_wet_probability(
-                coeffs=logistic_coeffs, tau=float(tau[idx]), month=month, prev_wet=prev_wet,
-            )
-        else:
-            base = _month_wet_rate(event, months, month=month)
-            raw_p[idx] = _wet_probability(base_rate=base, tau=float(tau[idx]), prev_wet=prev_wet)
+        prev_p = run_p[idx - 1] if idx > 0 else 0.0
+        raw_p[idx] = _expected_wet_prob_day(
+            event=event, months=months, month=int(months[idx]),
+            tau_val=float(tau[idx]), prev_p=prev_p, logistic_coeffs=logistic_coeffs,
+        )
+        run_p[idx] = raw_p[idx]
 
     for mo in np.unique(months[np.isfinite(raw_p)]):
         idxs = np.where(np.isfinite(raw_p) & (months == mo))[0]
@@ -438,43 +464,115 @@ def _impute_wet_column(
     return n_filled
 
 
+def _doys_from_dates(dates: NDArray[np.str_]) -> NDArray[np.int_]:
+    """Convert YYYYMMDD strings to 1..366 day-of-year integers."""
+    parsed = pd.to_datetime(pd.Series(dates), format="%Y%m%d", errors="coerce")
+    return parsed.dt.day_of_year.fillna(180).to_numpy(dtype=int)
+
+
+def _doy_window_pool(
+    complete_idxs: NDArray[np.int_],
+    doys: NDArray[np.int_],
+    seasons: NDArray[np.int_],
+    *,
+    target_doy: int,
+    target_season: int,
+    used: set[int],
+    window: int = 45,
+) -> NDArray[np.int_]:
+    """Select observed wet donors within ±window circular DOY (fallback: season → all)."""
+    diff = np.abs(doys[complete_idxs] - target_doy)
+    circ = np.minimum(diff, 365 - diff)
+    pool = complete_idxs[circ <= window]
+    if len(pool) < 5:
+        seas_pool = complete_idxs[seasons[complete_idxs] == target_season]
+        pool = seas_pool if len(seas_pool) >= _MIN_DONORS else complete_idxs
+    if used and len(used) < len(pool):
+        avail = np.array([int(j) for j in pool if int(j) not in used], dtype=int)
+        if len(avail) >= _MIN_DONORS:
+            pool = avail
+    return pool
+
+
+def _apply_seasonal_eb_scale(
+    vals_precip: NDArray[np.float64],
+    orig_precip: NDArray[np.float64],
+    s_need: NDArray[np.int_],
+    s_pool: NDArray[np.int_],
+) -> None:
+    """Softly align imputed seasonal wet-day mean toward observed seasonal mean."""
+    if len(s_need) < 4 or len(s_pool) < 5:
+        return
+    obs_mean = float(np.mean(orig_precip[s_pool]))
+    imp_vals = vals_precip[s_need]
+    imp_mean = float(np.mean(imp_vals))
+    if np.isfinite(obs_mean) and imp_mean > 1e-6:
+        scale = float(np.clip(obs_mean / imp_mean, 0.85, 1.18))
+        lo = float(np.min(orig_precip[s_pool]))
+        hi = float(np.max(orig_precip[s_pool]))
+        vals_precip[s_need] = np.clip(imp_vals * scale, lo, hi)
+
+
+def _complete_and_needed_wet_masks(
+    orig: dict[str, NDArray[np.float64]],
+) -> tuple[NDArray[np.int_], NDArray[np.int_]]:
+    """Return index arrays of complete wet donors and rows needing wet-event imputation."""
+    complete = np.isfinite(orig["PRECIP"]) & (orig["PRECIP"] > 0)
+    need = ~np.isfinite(orig["PRECIP"])
+    if "BPS" in orig:
+        complete &= np.isfinite(orig["BPS"]) & (orig["BPS"] > 0)
+        need |= (~np.isfinite(orig["BPS"])) | (orig["BPS"] <= 0)
+    if "ELEN" in orig:
+        complete &= np.isfinite(orig["ELEN"]) & (orig["ELEN"] > 0)
+        need |= ~np.isfinite(orig["ELEN"])
+    return np.where(complete)[0], np.where(need)[0]
+
+
 def _sample_joint_wet_donors(
     out: pd.DataFrame,
     *,
     clusters: NDArray[np.float64],
     seasons: NDArray[np.int_],
     gen: np.random.Generator,
+    donor_ymd_out: dict[str, str] | None = None,
 ) -> int:
-    """Jointly resample (PRECIP, BPS, ELEN) from observed cluster×season wet donors."""
+    """Season-stratified quantile resampling of (PRECIP, BPS, ELEN) from DOY-window donors."""
+    del clusters
     cols = [c for c in ("PRECIP", "BPS", "ELEN") if c in out.columns]
     if "PRECIP" not in cols:
         return 0
     orig = {c: pd.to_numeric(out[c], errors="coerce").to_numpy(dtype=np.float64, copy=True) for c in cols}
     vals = {c: arr.copy() for c, arr in orig.items()}
-    complete = np.isfinite(orig["PRECIP"]) & (orig["PRECIP"] > 0)
-    if "BPS" in orig:
-        complete &= np.isfinite(orig["BPS"]) & (orig["BPS"] > 0)
-    if "ELEN" in orig:
-        complete &= np.isfinite(orig["ELEN"]) & (orig["ELEN"] > 0)
+    complete_idxs, need_idxs = _complete_and_needed_wet_masks(orig)
+    if len(complete_idxs) < _MIN_DONORS or len(need_idxs) == 0:
+        return 0
 
-    need = ~np.isfinite(orig["PRECIP"])
-    if "BPS" in orig:
-        need |= (~np.isfinite(orig["BPS"])) | (orig["BPS"] <= 0)
-    if "ELEN" in orig:
-        need |= ~np.isfinite(orig["ELEN"])
-
+    dates = as_yyyymmdd_strings(out["YYYYMMDD"])
+    doys = _doys_from_dates(dates)
     n_filled = 0
-    for idx in np.where(need)[0]:
-        pool = np.where(complete & (clusters == clusters[idx]) & (seasons == seasons[idx]))[0]
-        if len(pool) < _MIN_DONORS:
-            pool = np.where(complete & (seasons == seasons[idx]))[0]
-        if len(pool) < _MIN_DONORS:
-            continue
-        donor = int(gen.choice(pool))
-        for c in cols:
-            if not np.isfinite(orig[c][idx]) or (c == "BPS" and orig[c][idx] <= 0):
-                vals[c][idx] = orig[c][donor]
-                n_filled += 1
+    for seas in np.unique(seasons[need_idxs]):
+        s_need = need_idxs[seasons[need_idxs] == seas]
+        s_pool = complete_idxs[seasons[complete_idxs] == seas]
+        if len(s_pool) < _MIN_DONORS:
+            s_pool = complete_idxs
+        q_targets = (np.arange(len(s_need), dtype=float) + gen.random(len(s_need))) / float(len(s_need))
+        gen.shuffle(q_targets)
+        used: set[int] = set()
+        for idx, qk in zip(s_need, q_targets, strict=True):
+            pool = _doy_window_pool(
+                complete_idxs, doys, seasons, target_doy=int(doys[idx]), target_season=int(seas), used=used,
+            )
+            ordered = pool[np.argsort(orig["PRECIP"][pool])]
+            donor = int(ordered[min(len(ordered) - 1, int(qk * len(ordered)))])
+            used.add(donor)
+            for c in cols:
+                if not np.isfinite(orig[c][idx]) or (c == "BPS" and orig[c][idx] <= 0):
+                    vals[c][idx] = orig[c][donor]
+                    n_filled += 1
+            if donor_ymd_out is not None:
+                donor_ymd_out[str(dates[idx])] = str(dates[donor])
+        _apply_seasonal_eb_scale(vals["PRECIP"], orig["PRECIP"], s_need, s_pool)
+
     for c in cols:
         out[c] = vals[c]
     return n_filled
@@ -486,13 +584,14 @@ def impute_wet_event_characteristics(
     lat_deg: float,
     report: ImputationReport | None = None,
     rng: np.random.Generator | None = None,
+    donor_ymd_out: dict[str, str] | None = None,
 ) -> pd.DataFrame:
     """
-    L4.3/4.4: fill BPS, ELEN, PRECIP on wet-event rows from cluster×season donors.
+    L4.3/4.4: fill BPS, ELEN, PRECIP on wet-event rows from DOY-window/seasonal donors.
 
-    Jointly resamples observed (PRECIP, BPS, ELEN) tuples when donor pools are
-    populated, preserving unbiased wet-day depth and storm covariance; falls back
-    to univariate donor statistics when pools are sparse.
+    Uses season-stratified quantile resampling without replacement (avoiding L2 cluster
+    variance shrinkage) with soft seasonal empirical-Bayes mass calibration, and records
+    exact donor dates in ``donor_ymd_out`` for direct L4→L5 storm-template linkage.
     """
     from Source.phigi.report import ImputationReport
 
@@ -508,7 +607,9 @@ def impute_wet_event_characteristics(
     seasons = _seasons_for_dates(dates, lat_deg)
     clusters = pd.to_numeric(out["CLUSTER"], errors="coerce").to_numpy(dtype=np.float64)
     gen = rng or np.random.default_rng(42)
-    n_filled = _sample_joint_wet_donors(out, clusters=clusters, seasons=seasons, gen=gen)
+    n_filled = _sample_joint_wet_donors(
+        out, clusters=clusters, seasons=seasons, gen=gen, donor_ymd_out=donor_ymd_out,
+    )
 
     for col, positive, median in (
         ("PRECIP", True, False),

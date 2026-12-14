@@ -107,3 +107,52 @@ def test_impute_phigi_subdaily_parametric_without_donors() -> None:
     assert any(s.startswith("parametric_pulse_") for s in strategies)
 
 
+def test_linked_exact_donor_preserves_convective_i30_and_end_stamped_burst() -> None:
+    """Direct L4->L5 donor_ymd_map + end-stamped overlap preserves exact convective I30."""
+    from Source.weppcliff_impute.ei_validate import i30_proxy
+
+    base = pd.Timestamp("2019-07-10 14:00:00")
+    # 60-min light lead-in followed immediately by an intense 5-min + 5-min convective burst.
+    observed = pd.DataFrame(
+        {
+            "DT_1": [base, base + pd.Timedelta(minutes=5), base + pd.Timedelta(minutes=10)],
+            "YYYYMMDD": ["20190710"] * 3,
+            "CLUSTER": [21] * 3,
+            "DUR": [60.0, 5.0, 5.0],
+            "PRECIP": [0.5, 12.0, 10.0],
+        }
+    )
+    t_imp = pd.Timestamp("2020-07-12 00:00:00")
+    imp = pd.DataFrame(
+        {
+            "DT_1": [t_imp] * 3,
+            "YYYYMMDD": ["20200712"] * 3,
+            "CLUSTER": [20] * 3,
+            "DUR": [np.nan] * 3,
+            "PRECIP": [np.nan] * 3,
+            "HOUR": [np.nan] * 3,
+            "MINUTE": [np.nan] * 3,
+            "SECOND": [np.nan] * 3,
+        }
+    )
+    daily = pd.DataFrame(
+        {
+            "YYYYMMDD": ["20200712"],
+            "CLUSTER": [20],
+            "BPS": [3],
+            "ELEN": [1],
+            "PRECIP": [22.5],
+        }
+    )
+    out, _, _, n_days = impute_phigi_subdaily(
+        imp,
+        observed_ts=observed,
+        daily_events=daily,
+        config=WeppcliffConfig(gf="phigi", pm="f"),
+        donor_ymd_map={"20200712": "20190710"},
+    )
+    assert n_days == 1
+    assert out["PRECIP"].sum() == pytest.approx(22.5, rel=1e-6)
+    assert i30_proxy(out) == pytest.approx(i30_proxy(observed), rel=1e-4)
+
+

@@ -178,3 +178,30 @@ def test_impute_event_occurrence_bernoulli_when_p_above_half() -> None:
     )
     filled = out["EVENT"].iloc[200:].to_numpy(dtype=float)
     assert (filled == 0.0).any() and (filled == 1.0).any()
+
+
+def test_wet_event_stratified_doy_pool_avoids_mild_cluster_bias_and_links_donors() -> None:
+    """Missing wet days in a mild L2 cluster still sample full seasonal depth & record donor dates."""
+    obs_dates = pd.date_range("2019-06-01", periods=30, freq="D").strftime("%Y%m%d").tolist()
+    miss_dates = pd.date_range("2020-06-01", periods=15, freq="D").strftime("%Y%m%d").tolist()
+    # Half of observed days are light (cluster 20, ~1 mm) and half are convective (cluster 21, ~25 mm).
+    obs_cluster = [20.0] * 15 + [21.0] * 15
+    obs_precip = [1.0 + 0.1 * i for i in range(15)] + [20.0 + float(i) for i in range(15)]
+    eve = pd.DataFrame(
+        {
+            "YYYYMMDD": obs_dates + miss_dates,
+            "CLUSTER": obs_cluster + [20.0] * 15,  # All masked days landed in mild cluster 20
+            "BPS": [4.0] * 30 + [np.nan] * 15,
+            "ELEN": [2.0] * 30 + [np.nan] * 15,
+            "PRECIP": obs_precip + [np.nan] * 15,
+        }
+    )
+    donor_map: dict[str, str] = {}
+    out = impute_wet_event_characteristics(
+        eve, lat_deg=40.0, rng=np.random.default_rng(11), donor_ymd_out=donor_map
+    )
+    filled = out["PRECIP"].iloc[30:].to_numpy(dtype=float)
+    obs_mean = float(np.mean(obs_precip))
+    assert abs(float(filled.mean()) - obs_mean) / obs_mean < 0.20
+    assert len(donor_map) == 15
+    assert set(donor_map.values()).issubset(set(obs_dates))

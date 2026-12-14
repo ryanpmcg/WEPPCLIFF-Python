@@ -331,12 +331,15 @@ def phigi_impute_wet_events(
         or ImputationReport(gf=str(config.gf))
     )
     seed = int(getattr(config, "seed", 42) or 42)
+    donor_map: dict[str, str] = {}
     result = impute_wet_event_characteristics(
         dly_eve_df,
         lat_deg=float(config.lat),
         report=rep,
         rng=np.random.default_rng(seed + 41),
+        donor_ymd_out=donor_map,
     )
+    config.phigi_donor_ymd_map = donor_map  # type: ignore[attr-defined]
     config.phigi_report = rep
     return result
 
@@ -356,6 +359,7 @@ def phigi_impute_subdaily_stage(
         or getattr(config, "phigi_report", None)
         or ImputationReport(gf=str(config.gf))
     )
+    donor_map = getattr(config, "phigi_donor_ymd_map", None)
     result, _strategies, ei_results, _n_days = impute_phigi_subdaily(
         imp_ts_df,
         observed_ts=observed_ts,
@@ -363,6 +367,7 @@ def phigi_impute_subdaily_stage(
         config=config,
         imp_method=imp_method,
         report=rep,
+        donor_ymd_map=donor_map,
     )
     config.phigi_report = rep
     return result, rep, ei_results
