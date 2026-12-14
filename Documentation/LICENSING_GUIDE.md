@@ -17,7 +17,7 @@ The WEPPCLIFF ecosystem consists of two distinct software packages governed by c
    - a **Commercial & Enterprise License** that waives AGPL-3.0 copyleft and network source-disclosure obligations.
 2. **WEPPCLIFF Pro (`weppcliff-pro`)** is **proprietary commercial software** governed exclusively by the WEPPCLIFF Pro Commercial End User License Agreement (`LICENSE-COMMERCIAL.txt`). It is **not** released under AGPL-3.0 and requires a valid commercial license for any installation or use.
 
-| Capability / Requirement | WEPPCLIFF Core — Community | WEPPCLIFF Core — Commercial | WEPPCLIFF Pro - Commercial |
+| Capability / Requirement | WEPPCLIFF Core - Community | WEPPCLIFF Core - Commercial | WEPPCLIFF Pro - Commercial |
 | --- | --- | --- | --- |
 | **License Fee** | Free (no fee) | Paid Commercial Agreement | Paid Commercial Agreement |
 | **Who May Use It** | Anyone (academic, government, non-profit, or commercial) complying with AGPL-3.0 | Licensed organizations and authorized users | Licensed organizations and authorized seats/servers |
