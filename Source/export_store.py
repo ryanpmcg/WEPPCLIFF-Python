@@ -186,7 +186,7 @@ def _rebuild_store(prepared: dict[int, dict[str, Any]]) -> dict[int, Any]:
 def write_npz_store(path: Path, store: dict[int, Any]) -> Path:
     """Write compressed ``.npz`` from the live slot dict."""
     prepared, schema = _prepare_store(store)
-    arrays: dict[str, np.ndarray] = {
+    arrays: dict[str, Any] = {
         _SCHEMA_KEY: np.frombuffer(json.dumps(schema).encode("utf-8"), dtype=np.uint8),
     }
     for index, item in prepared.items():
@@ -201,7 +201,7 @@ def write_npz_store(path: Path, store: dict[int, Any]) -> Path:
             arrays[f"s{index}__storm_len"] = np.ascontiguousarray(item["lengths"], dtype=np.int32)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, **arrays)  # type: ignore[arg-type]
+    np.savez_compressed(path, **arrays)
     return path
 
 
