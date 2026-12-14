@@ -2,7 +2,7 @@
 
 All notable changes to WEPPCLIFF-Python are documented in this file.
 
-## [2.1.0] — Unreleased (local branch `fix/tests-2.1`)
+## [2.1.0] — 2026-12-13
 
 ### Added
 - **Three-state daily precipitation `EVENT` model** (`1` wet, `0` observed dry, `NA` missing) for regular-interval gauges (e.g., 15-minute QPCP), with automatic fallback to legacy 0/1 + calendar-month Poisson-Gamma outage detection on breakpoint-only files.
@@ -13,6 +13,8 @@ All notable changes to WEPPCLIFF-Python are documented in this file.
 - **Rule 7 CLI header validation** in `Source/cli_validate.py` catching non-finite or physically out-of-range monthly averages in `.cli` headers.
 - **Reproducible / offline installation support:** pinned `pymice-fcs` commit, `requirements.lock`, updated `Installer/Install.bat` and `Installer/Install.sh` (Python >= 3.10 check, automatic `wheelhouse/` detection, no double-install), and `Installer/build_offline_bundle.{ps1,sh}`.
 - **Updated v2.1 `Documentation/Manual.md`** and CI test + `pip-audit` workflow gates.
+- **Seven-vignette beginner-to-pro documentation suite** with a self-contained HTML portal, GitHub Pages workflow (`.github/workflows/docs.yml`), and print-ready PDF backup.
+- **230-station multi-climate validation** of PHIGI versus legacy MICE (`Development/reports/multistation_200_summary.md`): N = 230 US ASOS stations across Köppen A/B/C/D, 920 runs, 0 errors.
 
 ### Fixed
 - **Breakpoint-only `EVENT` regression:** prevented `snapshot_observed_precip_days` from marking dry days as missing (`NA`) in breakpoint-only inputs (`ASOS_BPT_KMQE.csv`), respected `-dtf1` during snapshotting, and guaranteed `PRECIP > 0` days always receive `EVENT = 1.0`.
@@ -21,6 +23,13 @@ All notable changes to WEPPCLIFF-Python are documented in this file.
 - **Windows console launcher (`weppcliff.exe`):** fixed `find_this_file()` to ignore `.exe`/console-script launchers and `__main__.py` so `home_dir` resolves to the project root (or CWD for non-editable installs) without `WinError 183`.
 - **Dynamic package version in banner:** license banner now reports `Source.__version__` (`2.1.0`) instead of hardcoded `Version 1.7`.
 - **Warnings & test hygiene:** migrated `dayofyear` → `day_of_year`, `print_flag` → `print`, silenced benign zero-variance NumPy correlation divide warnings inside MICE, made `WEPPCLIFF_R_ROOT` configurable, and isolated gap-fill tests in `tmp_path`.
+
+### Changed
+- **`-io` default lowered from 100 to 20.** Single-column missingness uses `maxit = 1`. Multi-column missingness scales adaptively from 5 up to `-io`.
+- **`SO_RAD` input unit templates and docs** now match the engine: default `-u m` and `-u e` expect daily mean W/m² and convert it to Langleys/day (`× 2.0650`) in the `.cli` file. Pass `-u m SO_RAD` or `-u e SO_RAD` when the column is already in Langleys/day.
+- **AR(1) temporal neighbor blending** of imputed daily temperature, dewpoint, and wind speed toward observed neighbors (`Source/weppcliff_impute/temporal.py`).
+- **Legacy MICE wet-event imputation** uses predictive mean matching (`pmm`) for right-skewed `PRECIP`, `BPS`, and `ELEN`.
+- **PHIGI L4/L5 donors:** ±45-day day-of-year, season-stratified quantile wet-event donors without replacement, soft seasonal empirical-Bayes calibration, direct L4→L5 exact donor storm-template linkage, and end-stamped overlap preservation (`DUR <= ANT`).
 
 ## [2.0.0] — 2026-08
 

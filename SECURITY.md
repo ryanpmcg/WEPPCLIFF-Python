@@ -10,7 +10,7 @@
 | Version | Status | Security & Bug Fixes |
 |---|---|---|
 | `2.1.x` | Active (Current) | Supported |
-| `2.0.x` | Maintenance (Legacy Parity) | Critical fixes only |
+| `2.0.x` | Superseded by `2.1.x` | Security and bug fixes target `2.1.x` |
 | `1.7` (R) | Archival | Unsupported |
 
 ## Reporting a Vulnerability

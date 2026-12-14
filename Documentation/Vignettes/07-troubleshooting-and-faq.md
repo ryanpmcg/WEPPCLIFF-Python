@@ -27,8 +27,8 @@
 - **Fix:** Pass `-dtf1 "%m/%d/%Y %H:%M"` (and `-dtf3` if `DT_3` uses a different format).
 
 ### 6. Unrealistically Low or High Temperatures / Solar Radiation in `.cli` Header
-- **Cause:** English-unit data (°F, inches, mph) run with default Metric `-u m`, or `SO_RAD` left in MJ/m²/day instead of Langleys/day.
-- **Fix:** Pass `-u e` for English inputs, and ensure `SO_RAD` is in **Langleys/day** (`1 MJ/m² = 23.9006 Ly`).
+- **Cause:** English-unit temperature, precipitation, or wind (°F, inches, mph) run with default metric `-u m`, or input `SO_RAD` supplied in MJ/m²/day or already in Langleys/day while the default W/m² conversion is still applied.
+- **Fix:** Pass `-u e` for English temperature, precipitation, and wind. Under default `-u m` (and `-u e`), input `SO_RAD` must be **daily mean W/m²** (about `50–380 W/m²`). Convert MJ/m²/day with `× 11.5741` ($\text{W/m}^2 = \text{MJ/m}^2/\text{day} \times 10^6 / 86400$). WEPPCLIFF then writes Langleys/day in the `.cli` file (`× 2.0650 = 86400 / 41840`). If input `SO_RAD` is already in Langleys/day (`150–750`), pass `-u m SO_RAD` (or `-u e SO_RAD`) so that conversion is skipped and the value is not doubled.
 
 ### 7. Corporate Firewall Blocks `pip install` of `pymice-fcs`
 - **Cause:** Online Core installation fetches commit-pinned `pymice-fcs` from GitHub.

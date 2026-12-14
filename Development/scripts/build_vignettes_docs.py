@@ -850,7 +850,7 @@ def build_html_site(parsed_pages: dict[str, list[Block]]) -> list[Path]:
         "index.md": "Hands-on WEPPCLIFF 2.1 online vignettes: installation, WEPP .cli formatting, quality control, PHIGI gap-filling, EI30 erosivity, and GIS workflows.",
         "01-getting-started-and-installation.md": "Install WEPPCLIFF 2.1 Core (Windows, macOS, Linux, air-gap wheelhouse) or WEPPCLIFF Pro standalone Windows installer.",
         "02-your-first-cli-file.md": "Create and verify your first WEPP/CLIGEN .cli file in 5 minutes using the bundled 19-year KMQE weather dataset.",
-        "03-preparing-your-own-weather-data.md": "Prepare custom weather station CSVs for WEPPCLIFF: templates, Langleys solar conversion, breakpoint vs fixed-interval modes, and top pitfalls.",
+        "03-preparing-your-own-weather-data.md": "Prepare custom weather station CSVs for WEPPCLIFF: templates, units (W/m² in → Langleys/day .cli), breakpoint vs fixed-interval modes, and top pitfalls.",
         "04-quality-control-and-gap-filling-phigi.md": "Automated meteorological quality control (-qc) and Physics-Informed Hierarchical Gap Imputation (PHIGI L0-L6) with deterministic --seed provenance.",
         "05-erosivity-exports-and-reproducible-jobs.md": "Compute storm EI30 and R-factor erosivity, configure tabular/plot exports, automate batch runs (-mp), and use job.toml configs.",
         "06-commercial-pro-workflows-and-gis.md": "WEPPCLIFF Pro Desktop GUI, automated ASOS/GHCNd/Daymet/PRISM/NLDAS-2 fetching, spatial donor filling, PDF/DOCX QA reports, and RUSLE2/SWAT/GIS exports.",
@@ -1379,7 +1379,7 @@ def build_pdf_backup(parsed_pages: dict[str, list[Block]], out_pdf: Path) -> int
     toc_meta = [
         ("Vignette 01 — Getting Started & Installation", "What WEPPCLIFF does; Windows/macOS/Linux, offline wheelhouse, and Pro installer setup"),
         ("Vignette 02 — Your First WEPP .cli File (5-Min Walkthrough)", "Running the bundled 19-year KMQE dataset, output directory tour, and reading .cli files"),
-        ("Vignette 03 — Preparing Your Own Weather Data", "CSV column schema, minimal templates, Langleys solar conversion, breakpoint vs. interval, top 7 pitfalls"),
+        ("Vignette 03 — Preparing Your Own Weather Data", "CSV column schema, minimal templates, units (W/m² in → Langleys/day .cli), breakpoint vs. interval, top 7 pitfalls"),
         ("Vignette 04 — Quality Control & PHIGI Gap-Filling", "QC filter suite (-qc), engine comparison, PHIGI L0-L6 hierarchy, --seed determinism & Imputation-Report.json"),
         ("Vignette 05 — Erosivity, Exports & Reproducible Batch Runs", "Storm separation & EI30/R-factor (-ei), -ed exports, job.toml configs, parallel -mp, .cli as input"),
         ("Vignette 06 — Commercial Pro Workflows & GIS Integration", "Desktop GUI Workbench, cloud fetchers, preflight checks, spatial donors, PDF/DOCX reports, RUSLE2/SWAT/GIS"),

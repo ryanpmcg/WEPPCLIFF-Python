@@ -13,7 +13,7 @@ Welcome to the official hands-on guide to **WEPPCLIFF 2.1** — designed to take
 | --- | --- | --- | --- |
 | **[01 — Getting Started & Installation](01-getting-started-and-installation.md)** | What WEPPCLIFF does; Windows/macOS/Linux, offline `wheelhouse/`, and Pro `.exe` installs | 5 min | Beginner |
 | **[02 — Your First WEPP `.cli` File](02-your-first-cli-file.md)** | End-to-end 5-minute walkthrough using the bundled 19-yr KMQE station; reading `.cli` output | 5 min | Beginner |
-| **[03 — Preparing Your Own Weather Data](03-preparing-your-own-weather-data.md)** | Input CSV schema, minimal templates, units (Langleys!), breakpoint vs. interval, top 7 pitfalls | 10 min | Beginner |
+| **[03 — Preparing Your Own Weather Data](03-preparing-your-own-weather-data.md)** | Input CSV schema, minimal templates, units (W/m² in → Langleys/day .cli), breakpoint vs. interval, top 7 pitfalls | 10 min | Beginner |
 | **[04 — Quality Control & PHIGI Gap-Filling](04-quality-control-and-gap-filling-phigi.md)** | `-qc` filters, choosing an engine, PHIGI L0–L6 explained, `--seed` determinism & `Imputation-Report.json` | 10 min | Intermediate |
 | **[05 — Erosivity, Exports & Batch Runs](05-erosivity-exports-and-reproducible-jobs.md)** | Storm separation & $EI_{30}$/R-factor (`-ei`), `-ed` exports, `job.toml` configs, parallel `-mp`, `.cli` input | 10 min | Intermediate |
 | **[06 — Commercial Pro Workflows & GIS](06-commercial-pro-workflows-and-gis.md)** | Desktop GUI Workbench, auto-fetchers, preflight checks, spatial donors, PDF/DOCX QA reports, RUSLE2/SWAT/HEC-HMS/GIS | 15 min | Pro / Commercial |

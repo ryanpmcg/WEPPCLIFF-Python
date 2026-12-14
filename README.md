@@ -10,7 +10,7 @@ User and developer documentation lives in [`Documentation/`](Documentation/):
 |----------|-------------|
 | [Online Vignettes (Learning Hub)](Documentation/Vignettes/index.md) | **New to WEPPCLIFF? Start here:** 7 hands-on vignettes from installation to PHIGI, EI30 & GIS |
 | [Interactive HTML Portal](Documentation/Vignettes/site/index.html) | Self-contained browser edition (auto-deployed via `.github/workflows/docs.yml`) |
-| [User Guide PDF Backup](Documentation/WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf) | Complete 18-page print-ready PDF edition of all vignettes |
+| [User Guide PDF Backup](Documentation/WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf) | Complete 19-page print-ready PDF edition of all vignettes |
 | [Manual.md](Documentation/Manual.md) | Complete CLI flags, arguments, and usage reference |
 | [Tutorial/](Tutorial/) | Step-by-step tutorial and `AutoTutorial.sh` |
 | [Planning/](Documentation/Planning/) | Implementation plans and agent guide |
@@ -61,6 +61,12 @@ Dual whole-series vs hole-only climate scoring across experiments A–G (MCAR, p
 ```
 
 See [Documentation/Planning/AmputeImputeExperimentMatrix.md](Documentation/Planning/AmputeImputeExperimentMatrix.md).
+
+## Defaults and multi-climate validation
+
+- **`SO_RAD` input** under default `-u m` and `-u e` is daily mean **W/m²** (about 50–380). WEPPCLIFF converts it to Langleys/day (`× 2.0650`) in the `.cli` file. If the column is already Langleys/day (150–750), pass `-u m SO_RAD` or `-u e SO_RAD`.
+- **MICE iterations (`-io`)** default to **20**. One missing column uses `maxit = 1`. Several missing columns scale from 5 up to `-io`.
+- **PHIGI vs legacy MICE** on 230 US ASOS stations (Köppen A/B/C/D, 920 runs, 0 errors). On `holdout_random`, PHIGI median `mass_ratio` is 0.998, depth bias +1.0%, I30 bias +1.2%, p90 I30 bias +0.9%, and `SO_RAD` RMSE is 118.2 versus 179.8 Ly/d (1.73× faster). Tables: [Development/reports/multistation_200_summary.md](Development/reports/multistation_200_summary.md).
 
 ## Repository layout
 

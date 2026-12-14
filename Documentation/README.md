@@ -6,7 +6,7 @@ User and developer documentation for WEPPCLIFF (Python port).
 |------|-------------|
 | [Vignettes/index.md](Vignettes/index.md) | **Start Here:** 7 progressive online vignettes (zero-to-pro user guide) |
 | [Vignettes/site/index.html](Vignettes/site/index.html) | Interactive static HTML vignette portal (ready for local browser or GitHub Pages) |
-| [WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf](WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf) | Print-ready 18-page PDF backup of all 7 vignettes with diagrams |
+| [WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf](WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf) | Print-ready 19-page PDF backup of all 7 vignettes with diagrams |
 | [Manual.md](Manual.md) | Complete CLI flags, arguments, TOML schema, and usage |
 | [Planning/PLAN.md](Planning/PLAN.md) | R → Python implementation plan |
 | [Planning/agent.md](Planning/agent.md) | Guide for AI agents working on the codebase |

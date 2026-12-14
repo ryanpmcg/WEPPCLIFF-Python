@@ -26,6 +26,12 @@ parquet = ["pyarrow>=15"]
 [project.scripts]
 weppcliff = "Source.main:cli_entry"
 
+[project.urls]
+Homepage = "https://ryanpmcg.github.io/WEPPCLIFF-Python/"
+Repository = "https://github.com/ryanpmcg/WEPPCLIFF-Python"
+Documentation = "https://ryanpmcg.github.io/WEPPCLIFF-Python/"
+Changelog = "https://github.com/ryanpmcg/WEPPCLIFF-Python/blob/v2.1/CHANGELOG.md"
+
 [tool.setuptools.dynamic]
 version = { attr = "Source.__version__" }
 

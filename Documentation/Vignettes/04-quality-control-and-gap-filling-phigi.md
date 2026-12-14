@@ -25,7 +25,7 @@ When `-id` is enabled, WEPPCLIFF offers four tiers of gap-filling sophistication
 | **Cluster Mean (Fallback)** | `-id` *(without `-pm`)* | Replaces NAs with calendar-cluster means | Quick legacy baseline only; smooths extremes |
 | **Staged PyMICE FCS** | `-id -pm` | Multivariate MICE (`midastouch`) within seasonal/monthly clusters | Closest match to original R WEPPCLIFF |
 | **PyMICE + Storm Templates** | `-id -pm -st` | Adds sub-daily storm donor resampling to protect $I_{30}$ / $EI_{30}$ | Legacy MICE workflows needing accurate erosivity |
-| **PHIGI (Recommended)** | `-id -pm -st -gf phigi -ir` | **Physics-Informed Hierarchical Generative Imputation (L0–L6)** | **Recommended default for all v2.1 production work** |
+| **PHIGI** | `-id -pm -st -gf phigi -ir` | **Physics-Informed Hierarchical Generative Imputation (L0–L6)** | **Recommended for production (opt-in via -gf phigi)** |
 
 ---
 
@@ -38,10 +38,18 @@ Standard MICE treats solar radiation, temperature, wind direction, and precipita
 | **L0** | Astronomical Clear-Sky | Computes exact top-of-atmosphere / clear-sky radiation $R^{cs}(\text{lat}, \text{doy})$ from orbital geometry — never invents impossible sunlight. |
 | **L1** | Köppen-Geiger Priors | Auto-detects climate zone (`-kg AUTO`) and loads calibrated regional priors for resilience when local observations are sparse (or 100% missing, like `SO_RAD` in GHCNd!). |
 | **L2** | Weather-Type Mixtures | Fits seasonal synoptic weather regimes (e.g., clear/warm vs. overcast/wet days) so imputed variables stay mutually consistent. |
-| **L3** | Directed Daily Posterior | Imputes cloud transmittance $\tau = \text{SO\_RAD} / R^{cs}$ (with `-tauqc`), reconstructs `SO_RAD`, then imputes `Tmax`/`Tmin` (enforcing $T_{\min} \le T_{\max}$), `Tdew` ($\le T_{\max}$), and circular wind vectors. |
-| **L4** | Precipitation Hurdle | Two-stage wet/dry Bernoulli occurrence followed by wet-day depth/storm count — avoids turning dry days wet or causing donor drift. |
-| **L5** | Storm-Template Generator | Resamples observed sub-daily storm profiles (with overlap trimming `DUR <= ANT` and 24-h clamping) so peak 30-min intensity $I_{30}$ and $EI_{30}$ remain realistic. |
+| **L3** | Directed Daily Posterior | Imputes cloud transmittance $\tau = \text{SO\_RAD} / R^{cs}$ (with `-tauqc`) and reconstructs `SO_RAD`, then imputes `Tmax`/`Tmin`, `Tdew`, and wind. Imputed `Tmax`, `Tmin`, `Tdew`, and `W_VEL` are blended toward the nearest observed neighbors with AR(1) temporal weights. Observed values stay unchanged, and $T_{\min} \le T_{\max}$ and $T_{\text{dew}} \le T_{\max}$ still hold. |
+| **L4** | Precipitation Hurdle | Two-stage wet/dry Bernoulli occurrence, then wet-event `PRECIP`, `BPS`, and `ELEN` from ±45-day day-of-year, season-stratified quantile donors drawn without replacement, with a soft seasonal empirical-Bayes scale toward the observed seasonal wet-day mean. |
+| **L5** | Storm-Template Generator | Uses the exact L4 donor day's observed storm template (fallback: a seasonal donor with the same breakpoint count). End-stamped overlap is preserved (`DUR <= ANT`) and breakpoint times stay inside the calendar day, so $I_{30}$ and $EI_{30}$ stay realistic. |
 | **L6** | Validation & Audit | Enforces Rules 1–7 on `.cli` output and writes `Imputation-Report.json`. |
+
+---
+
+## 230-Station Multi-Climate Benchmark
+
+PHIGI was scored against legacy MICE on **N = 230** US ASOS stations spanning Köppen A/B/C/D (A = 8, B = 36, C = 95, D = 91). The matrix is **920 runs** (230 stations × `holdout_random` and `seasonal_gap` × both engines) with **0 errors**.
+
+On `holdout_random` (overall medians), PHIGI `mass_ratio` is **0.998**, `dep_rel_bias` is **+1.0%**, `i30_rel_bias` is **+1.2%**, and `p90_i30` is **+0.9%**. `SO_RAD` RMSE is **118.2 vs 179.8 Ly/d** (PHIGI vs MICE), and PHIGI is **1.73×** faster (median 8.888 s vs 15.4 s). Class-level tables for both protocols are in [multistation_200_summary.md](../../Development/reports/multistation_200_summary.md).
 
 ---
 
