@@ -9,19 +9,21 @@
   --code-bg: #0f172a;
   --code-fg: #e2e8f0;
   --text: #1e293b;
-  --muted: #64748b;
+  --muted: #475569;
 }
 * { box-sizing: border-box; }
+html { font-size: 16px; }
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 1rem;
   color: var(--text);
   background: var(--bg);
-  line-height: 1.65;
+  line-height: 1.68;
 }
 .layout { display: flex; min-height: 100vh; }
 .sidebar {
-  width: 280px;
+  width: 300px;
   flex-shrink: 0;
   background: var(--navy);
   color: #e2e8f0;
@@ -32,7 +34,7 @@ body {
   overflow-y: auto;
 }
 .brand {
-  font-size: 1.25rem;
+  font-size: 1.35rem;
   font-weight: 700;
   color: #ffffff;
   text-decoration: none;
@@ -40,18 +42,19 @@ body {
   margin-bottom: 4px;
 }
 .brand-sub {
-  font-size: 0.8rem;
-  color: #94a3b8;
-  margin-bottom: 20px;
+  font-size: 0.92rem;
+  color: #cbd5e1;
+  margin-bottom: 18px;
   padding-bottom: 14px;
-  border-bottom: 1px solid rgba(255,255,255,0.12);
+  border-bottom: 1px solid rgba(255,255,255,0.14);
 }
 .nav-label {
-  font-size: 0.72rem;
+  font-size: 0.92rem;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
+  font-weight: 700;
   color: #94a3b8;
-  margin: 14px 0 8px 8px;
+  margin: 16px 0 8px 8px;
 }
 .nav-list { list-style: none; padding: 0; margin: 0; }
 .nav-list li { margin-bottom: 4px; }
@@ -59,9 +62,9 @@ body {
   display: block;
   padding: 8px 11px;
   border-radius: 6px;
-  color: #cbd5e1;
+  color: #e2e8f0;
   text-decoration: none;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   transition: background 0.15s, color 0.15s;
 }
 .nav-list a:hover { background: rgba(255,255,255,0.1); color: #ffffff; }
@@ -69,20 +72,20 @@ body {
 .sidebar-links {
   margin-top: 16px;
   padding-top: 14px;
-  border-top: 1px solid rgba(255,255,255,0.12);
-  font-size: 0.82rem;
+  border-top: 1px solid rgba(255,255,255,0.14);
+  font-size: 0.92rem;
 }
 .sidebar-links a {
   display: block;
-  color: #94a3b8;
+  color: #cbd5e1;
   text-decoration: none;
-  padding: 4px 8px;
+  padding: 5px 8px;
   border-radius: 5px;
 }
 .sidebar-links a:hover { color: #ffffff; background: rgba(255,255,255,0.08); }
 .pdf-btn {
   display: block;
-  margin-top: 22px;
+  margin-top: 20px;
   padding: 10px 12px;
   background: rgba(14, 124, 123, 0.25);
   border: 1px solid #2dd4bf;
@@ -90,11 +93,11 @@ body {
   text-align: center;
   border-radius: 7px;
   text-decoration: none;
-  font-size: 0.86rem;
+  font-size: 0.95rem;
   font-weight: 600;
 }
 .pdf-btn:hover { background: var(--teal); }
-.content-wrap { flex: 1; padding: 36px 48px 64px; max-width: 980px; margin: 0 auto; }
+.content-wrap { flex: 1; padding: 36px 48px 64px; max-width: 1020px; margin: 0 auto; }
 article {
   background: var(--card);
   border: 1px solid var(--border);
@@ -104,7 +107,7 @@ article {
 }
 h1 {
   color: var(--navy);
-  font-size: 1.95rem;
+  font-size: 2rem;
   margin-top: 0;
   padding-bottom: 12px;
   border-bottom: 2px solid var(--teal);
@@ -112,17 +115,17 @@ h1 {
 }
 h2 {
   color: var(--navy);
-  font-size: 1.35rem;
+  font-size: 1.45rem;
   margin-top: 2rem;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
 }
-h3 { color: var(--slate); font-size: 1.08rem; margin-top: 1.5rem; }
+h3 { color: var(--slate); font-size: 1.18rem; margin-top: 1.5rem; }
 a { color: var(--accent); }
 a:hover { color: var(--teal); }
 code {
   font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
-  font-size: 0.88em;
+  font-size: 0.95rem;
   background: #eef2f6;
   color: #0f2a43;
   padding: 2px 6px;
@@ -134,21 +137,31 @@ pre {
   padding: 16px 18px;
   border-radius: 8px;
   overflow-x: auto;
-  font-size: 0.86rem;
-  line-height: 1.5;
+  font-size: 0.95rem;
+  line-height: 1.55;
   position: relative;
 }
-pre code { background: transparent; color: inherit; padding: 0; }
+pre code { background: transparent; color: inherit; padding: 0; font-size: 1em; }
+.math-block {
+  margin: 18px 0;
+  padding: 14px 18px;
+  background: #f1f5f9;
+  border-left: 4px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  font-size: 1rem;
+  color: var(--navy);
+  overflow-x: auto;
+}
 .copy-btn {
   position: absolute;
   top: 8px;
   right: 8px;
-  background: rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.14);
   color: #e2e8f0;
-  border: 1px solid rgba(255,255,255,0.2);
+  border: 1px solid rgba(255,255,255,0.22);
   border-radius: 5px;
-  padding: 3px 9px;
-  font-size: 0.72rem;
+  padding: 3px 10px;
+  font-size: 0.92rem;
   cursor: pointer;
 }
 .copy-btn:hover { background: var(--teal); }
@@ -159,16 +172,17 @@ blockquote {
   border-left: 4px solid var(--teal);
   border-radius: 0 8px 8px 0;
   color: #164e63;
+  font-size: 1rem;
 }
 table {
   width: 100%;
   border-collapse: collapse;
   margin: 18px 0;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
 }
 th, td {
   border: 1px solid var(--border);
-  padding: 9px 12px;
+  padding: 10px 12px;
   text-align: left;
   vertical-align: top;
 }
@@ -185,8 +199,8 @@ figure.vignette-fig {
 }
 figure.vignette-fig img { max-width: 100%; height: auto; border-radius: 4px; }
 figure.vignette-fig figcaption {
-  margin-top: 8px;
-  font-size: 0.84rem;
+  margin-top: 10px;
+  font-size: 0.95rem;
   color: var(--muted);
   text-align: left;
 }
@@ -207,12 +221,12 @@ figure.vignette-fig figcaption {
   text-decoration: none;
   color: var(--navy);
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
 }
 .pager a:hover { border-color: var(--teal); color: var(--teal); }
 footer.site-footer {
   margin-top: 28px;
-  font-size: 0.8rem;
+  font-size: 0.92rem;
   color: var(--muted);
   text-align: center;
 }

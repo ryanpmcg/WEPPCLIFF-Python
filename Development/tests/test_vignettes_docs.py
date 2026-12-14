@@ -20,9 +20,20 @@ VIGNETTES_DIR = REPO_ROOT / "Documentation" / "Vignettes"
 SITE_DIR = VIGNETTES_DIR / "site"
 PDF_NAME = "WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf"
 PRIMARY_PDF = REPO_ROOT / "Documentation" / PDF_NAME
+ALL_PDF_NAMES = [
+    "WEPPCLIFF-2.1-Installer-Quick-Start-Guide.pdf",
+    "WEPPCLIFF-2.1-User-Guide.pdf",
+    "WEPPCLIFF-2.1-Technical-Documentation.pdf",
+    "WEPPCLIFF-2.1-Tutorial-Guide.pdf",
+    PDF_NAME,
+]
 
 EXPECTED_PAGES = [
     "index.html",
+    "installer-quick-start.html",
+    "user-guide.html",
+    "technical-documentation.html",
+    "tutorial-guide.html",
     "01-getting-started-and-installation.html",
     "02-your-first-cli-file.html",
     "03-preparing-your-own-weather-data.html",
@@ -63,7 +74,7 @@ def test_markdown_vignettes_and_nojekyll_present() -> None:
 
 def test_http_all_pages_links_assets_and_clean_markup(local_site_url: str) -> None:
     checked_assets: set[str] = set()
-    raw_latex_pattern = re.compile(r"\\text\{|\\times|\\tau|\\le\b")
+    raw_latex_pattern = re.compile(r"\\text\{|\\times|\\tau|\\le\b|\\ge\b|\\phi\b|\\alpha\b|\\frac\{|\$\$")
 
     for page in EXPECTED_PAGES:
         url = f"{local_site_url}/{page}"
@@ -95,16 +106,41 @@ def test_http_all_pages_links_assets_and_clean_markup(local_site_url: str) -> No
                     assert data.startswith(b"\x89PNG"), f"Invalid PNG: {target}"
                 elif target.endswith(".pdf"):
                     assert data.startswith(b"%PDF-"), f"Invalid PDF: {target}"
-                    assert len(data) > 100_000
+                    assert len(data) > 40_000
 
 
 def test_pdf_backup_matches_site_copy_sha256() -> None:
-    assert PRIMARY_PDF.exists()
-    site_pdf = SITE_DIR / PDF_NAME
-    assert site_pdf.exists()
-    h_primary = hashlib.sha256(PRIMARY_PDF.read_bytes()).hexdigest()
-    h_site = hashlib.sha256(site_pdf.read_bytes()).hexdigest()
-    assert h_primary == h_site
+    for pdf_name in ALL_PDF_NAMES:
+        doc_pdf = REPO_ROOT / "Documentation" / pdf_name
+        site_pdf = SITE_DIR / pdf_name
+        assert doc_pdf.exists(), f"Missing primary PDF: {doc_pdf}"
+        assert site_pdf.exists(), f"Missing site PDF mirror: {site_pdf}"
+        assert hashlib.sha256(doc_pdf.read_bytes()).hexdigest() == hashlib.sha256(site_pdf.read_bytes()).hexdigest()
+
+
+def test_all_doc_fonts_at_least_11pt() -> None:
+    """Enforce strict >= 11.0 pt font floor across HTML CSS, figures, and PDF builder."""
+    script_src = (REPO_ROOT / "Development" / "scripts" / "build_vignettes_docs.py").read_text(encoding="utf-8")
+    for m in re.finditer(r"(?:fontsize|labelsize)\s*=\s*([0-9]+(?:\.[0-9]+)?)", script_src):
+        val = float(m.group(1))
+        assert val >= 11.0, f"Font size {val} pt < 11.0 pt in build_vignettes_docs.py: {m.group(0)}"
+    for m in re.finditer(r"set_fontsize\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)", script_src):
+        val = float(m.group(1))
+        assert val >= 11.0, f"Table font size {val} pt < 11.0 pt in build_vignettes_docs.py: {m.group(0)}"
+
+    css_src = (SITE_DIR / "style.css").read_text(encoding="utf-8")
+    for m in re.finditer(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)(rem|em|px|pt)", css_src):
+        num = float(m.group(1))
+        unit = m.group(2)
+        if unit == "rem":
+            pt = num * 12.0  # 1rem = 16px = 12pt
+        elif unit == "em":
+            pt = num * 11.4  # nested inside >= 0.95rem parent
+        elif unit == "px":
+            pt = num * 0.75
+        else:
+            pt = num
+        assert pt >= 11.0, f"CSS font-size {m.group(0)} evaluates to {pt:.2f} pt < 11.0 pt"
 
 
 def test_bundled_csv_templates_match_vignette_schema() -> None:

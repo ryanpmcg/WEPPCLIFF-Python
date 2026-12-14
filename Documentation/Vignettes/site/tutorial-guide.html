@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tutorial Guide — WEPPCLIFF 2.1 Documentation</title>
+  <meta name="description" content="Hands-on Tutorial Guide with worked walkthroughs for WEPPCLIFF 2.1 Core and WEPPCLIFF Pro." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Tutorial Guide — WEPPCLIFF 2.1 Documentation" />
+  <meta property="og:description" content="Hands-on Tutorial Guide with worked walkthroughs for WEPPCLIFF 2.1 Core and WEPPCLIFF Pro." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="index.html">WEPPCLIFF 2.1</a>
+      <div class="brand-sub">Core &amp; Pro Documentation</div>
+      <div class="nav-label">Core Guides</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Documentation Hub</a></li><li><a href="installer-quick-start.html">Installer &amp; Quick Start</a></li><li><a href="user-guide.html">User Guide</a></li><li><a href="technical-documentation.html">Technical Documentation</a></li><li><a href="tutorial-guide.html" class="active">Tutorial Guide</a></li>
+      </ul>
+      <div class="nav-label">Topic Vignettes</div>
+      <ul class="nav-list">
+        <li><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install</a></li><li><a href="02-your-first-cli-file.html">02. Your First .cli File</a></li><li><a href="03-preparing-your-own-weather-data.html">03. Preparing Weather Data</a></li><li><a href="04-quality-control-and-gap-filling-phigi.html">04. QC &amp; PHIGI Gap-Filling</a></li><li><a href="05-erosivity-exports-and-reproducible-jobs.html">05. Erosivity, TOML &amp; Batch</a></li><li><a href="06-commercial-pro-workflows-and-gis.html">06. Commercial Pro &amp; GIS</a></li><li><a href="07-troubleshooting-and-faq.html">07. Troubleshooting &amp; FAQ</a></li>
+      </ul>
+      <a class="pdf-btn" href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf" download>Complete PDF Backup</a>
+      <div class="sidebar-links">
+        <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python" target="_blank" rel="noopener noreferrer">GitHub Repository &nearr;</a>
+        <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python/blob/v2.1/Documentation/LICENSING_GUIDE.md" target="_blank" rel="noopener noreferrer">Software Licensing Guide &nearr;</a>
+        <a href="https://modelslab.org/pages/s-page.html" target="_blank" rel="noopener noreferrer">MODELS Lab Software &nearr;</a>
+      </div>
+    </aside>
+    <main class="content-wrap">
+      <article>
+        <h1 id="weppcliff-21-pro-tutorial-guide">WEPPCLIFF 2.1 &amp; Pro — Tutorial Guide</h1>
+<blockquote><strong>Goal:</strong> Walk step by step through five realistic projects—from generating your very first <code>.cli</code> file in five minutes to running a full commercial WEPPCLIFF Pro consulting workflow with automated station downloads, neighbor gap filling, Word/PDF QA reports, and GIS exports.</blockquote>
+<hr />
+<h2 id="how-to-use-this-tutorial-guide">How to Use This Tutorial Guide</h2>
+<p>Pick whichever tutorial matches what you need today—each one takes 5 to 15 minutes and gives you copy-paste commands plus clear checkpoints so you know immediately when everything worked:</p>
+<table><thead><tr><th>Tutorial</th><th>Edition</th><th>What You Will Build</th><th>Time</th></tr></thead><tbody><tr><td><strong>Tutorial 1</strong></td><td>Core 2.1</td><td>Your first validated breakpoint <code>.cli</code> file from bundled sample data</td><td>5 min</td></tr><tr><td><strong>Tutorial 2</strong></td><td>Core 2.1</td><td>A clean custom station CSV (with safe <code>SO_RAD</code> units &amp; logger flags)</td><td>10 min</td></tr><tr><td><strong>Tutorial 3</strong></td><td>Core 2.1</td><td>Quality-checked, PHIGI gap-filled climate file + audit report</td><td>10 min</td></tr><tr><td><strong>Tutorial 4</strong></td><td>Core 2.1</td><td>Storm erosivity (<em>EI<sub>30</sub></em>), reusable <code>job.toml</code> recipe, &amp; batch folder run</td><td>10 min</td></tr><tr><td><strong>Tutorial 5</strong></td><td>Pro + Core</td><td>Full consulting pipeline: discover → fetch → check → spatial-fill → report → GIS</td><td>15 min</td></tr></tbody></table>
+<p><em>(Haven&#x27;t installed WEPPCLIFF yet? Start with the <a href="installer-quick-start.html">Installer (Quick Start) Guide</a> first. All commands below assume you are inside your <code>WEPPCLIFF</code> folder—on Windows replace <code>.venv/bin/weppcliff</code> with <code>.\.venv\Scripts\weppcliff.exe</code>.)</em></p>
+<hr />
+<h2 id="tutorial-1-your-first-cli-file-in-five-minutes">Tutorial 1: Your First <code>.cli</code> File in Five Minutes</h2>
+<h3 id="step-1-run-on-the-bundled-blue-hill-observatory-record">Step 1: Run on the Bundled Blue Hill Observatory Record</h3>
+<p>WEPPCLIFF ships with a real multi-year ASOS breakpoint weather file (<code>Input/ASOS_BPT_KMQE.csv</code>). Run this single command to convert it into a validated WEPP climate file:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">.venv/bin/weppcliff -d Input -f ASOS_BPT_KMQE.csv -o Output -fn KMQE_first -la y</code></pre>
+<h3 id="step-2-inspect-what-weppcliff-built">Step 2: Inspect What WEPPCLIFF Built</h3>
+<p>Open <code>Output/KMQE_first.cli</code> in any text editor. Here is what you are looking at:</p>
+<ul><li><strong>Lines 1–15 (Station Header):</strong> Shows your station ID (<code>KMQE</code>), latitude (<code>42.22</code>), longitude (<code>-71.12</code>), elevation (<code>199 m</code>), simulation span, and 12 monthly averages for max temperature (°C), min temperature (°C), solar radiation (<strong>Langleys/day</strong>), and precipitation (mm).</li><li><strong>Daily Rows:</strong> Every calendar day gets a clean row of daily weather. Whenever rain fell (<code>nbrkpt &gt; 0</code>), the indented lines right below it give the elapsed time (hours from midnight) and cumulative rainfall depth (mm) for every recorded breakpoint.</li></ul>
+<h3 id="step-3-run-the-automated-tutorial-verification-optional">Step 3: Run the Automated Tutorial Verification (Optional)</h3>
+<p>Want to verify that your computer reproduces the bundled tutorial benchmark automatically? Run:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash"># macOS / Linux
+bash Tutorial/AutoTutorial.sh</code></pre>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-powershell"># Windows
+.\Tutorial\AutoTutorial.bat</code></pre>
+<p>If it finishes cleanly without errors, your Core installation is 100% verified.</p>
+<hr />
+<h2 id="tutorial-2-formatting-validating-your-own-station-csv">Tutorial 2: Formatting &amp; Validating Your Own Station CSV</h2>
+<h3 id="step-1-copy-the-right-template">Step 1: Copy the Right Template</h3>
+<p>Start from one of the two templates bundled in <code>Input/Templates/</code>:</p>
+<ul><li><strong><code>template_breakpoint.csv</code></strong> if you have sub-daily rainfall timestamps (ASOS, tipping bucket, 5- or 15-minute logger).</li><li><strong><code>template_daily.csv</code></strong> if you only have daily total rainfall.</li></ul>
+<p>Copy the template to <code>Input/MY_SITE.csv</code> and paste your rainfall rows into <code>DT_1</code> / <code>PRECIP</code>, your daily weather rows into <code>DT_3</code> through <code>DP_TEMP</code>, and your station name, latitude, longitude, and elevation into row 0 (<code>STATION</code>, <code>LAT</code>, <code>LON</code>, <code>ELEV</code>).</p>
+<h3 id="step-2-check-your-solar-radiation-units-before-you-run">Step 2: Check Your Solar Radiation Units Before You Run</h3>
+<p>This 10-second check prevents the most common mistake in WEPP climate preparation:</p>
+<ul><li><strong>Your column is daily mean W/m²</strong> (<code>50–380</code>): Do nothing extra—default <code>-u m</code> (and <code>-u e</code>) converts W/m² to Langleys/day (<code>× 2.0650</code>) automatically.</li><li><strong>Your column is MJ/m²/day</strong> (<code>5–30</code>, common from NASA POWER or Open-Meteo): Multiply the column by <strong><code>11.5741</code></strong> in Excel or Python so it is in daily mean W/m².</li><li><strong>Your column is already Langleys/day</strong> (<code>150–750</code>): Leave your numbers untouched and add <strong><code>-u m SO_RAD</code></strong> (or <strong><code>-u e SO_RAD</code></strong> for English units) when running WEPPCLIFF so it skips the <code>W/m² → Langley</code> conversion.</li></ul>
+<h3 id="step-3-match-your-gauge-type-with-one-flag">Step 3: Match Your Gauge Type with One Flag</h3>
+<p>Pick the command that matches your file:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash"># Regular 15-minute US-customary logger (°F, inches, mph, W/m² solar)
+.venv/bin/weppcliff -d Input -f STATION.csv -o Output -u e -pi 15 -qc -id -pm -st -gf phigi -la y
+
+# Daily-only metric rain gauge (no sub-daily breakpoints)
+.venv/bin/weppcliff -d Input -f DAILY.csv -o Output -bf 0 -qc -id -pm -gf phigi -la y
+
+# Metric spreadsheet whose SO_RAD is already in Langleys/day and uses Excel US dates
+.venv/bin/weppcliff -d Input -f MY_SITE.csv -o Output -u m SO_RAD -dtf1 &quot;%m/%d/%Y %H:%M&quot; -qc -id -pm -st -gf phigi -la y</code></pre>
+<p><strong>Sanity Check:</strong> Open your output <code>.cli</code> header and glance at the monthly solar radiation row—typical mid-latitude values sit around <code>130–250 Ly/day</code> in winter and <code>450–650 Ly/day</code> in summer. If you see <code>&gt; 900 Ly/day</code> (doubled!) or <code>&lt; 40 Ly/day</code> (still in MJ/m²!), re-check Step 2.</p>
+<hr />
+<h2 id="tutorial-3-quality-control-phigi-gap-filling-on-real-gaps">Tutorial 3: Quality Control &amp; PHIGI Gap Filling on Real Gaps</h2>
+<h3 id="step-1-run-full-qc-phigi-with-audit-provenance">Step 1: Run Full QC + PHIGI with Audit Provenance</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">.venv/bin/weppcliff -d Input -f ASOS_BPT_KMQE.csv -o Output -e Export -qc -id -pm -st -gf phigi -ei -ed 1 -ir --seed 42 -la y</code></pre>
+<p>Here is what each flag is doing for you:</p>
+<ul><li><code>-qc</code> screens bad sensor readings before gap filling.</li><li><code>-id -pm -st -gf phigi</code> runs PHIGI&#x27;s physics-informed daily and sub-daily storm-template gap filler.</li><li><code>-ei -ed 1</code> computes storm erosivity and exports full CSV tables + <code>.npz</code> archive.</li><li><code>-ir --seed 42</code> locks reproducibility and writes <code>Export/Imputation-Report.json</code>.</li></ul>
+<h3 id="step-2-read-exportimputation-reportjson">Step 2: Read <code>Export/Imputation-Report.json</code></h3>
+<p>Open <code>Export/Imputation-Report.json</code>. Check four fields:</p>
+<ol><li><strong><code>layers_used</code></strong> — Confirms <code>L0</code> through <code>L6</code> executed.</li><li><strong><code>confidence_tier</code></strong> — <code>high</code> means plenty of local station donors supported every step; <code>medium</code> or <code>low</code> flags sparse periods (check <code>notes</code> for exact dates).</li><li><strong>Imputed cell counts</strong> — Tells you exactly how many daily weather values, wet/dry events, and sub-daily storm sequences were filled.</li><li><strong><code>provenance.input_sha256</code></strong> — Cryptographic fingerprint proving which exact input CSV generated this <code>.cli</code> file.</li></ol>
+<h3 id="step-3-compare-phigi-vs-legacy-mice-yourself">Step 3: Compare PHIGI vs. Legacy MICE Yourself</h3>
+<p>Run the same file with <code>-gf legacy</code> into a separate filename (<code>-fn KMQE_legacy</code>) and compare the monthly headers and storm <code>Export/</code> tables side by side. You&#x27;ll see PHIGI finishes noticeably faster while keeping solar radiation physically bounded and storm peak intensity (<em>I<sub>30</sub></em>) crisp.</p>
+<hr />
+<h2 id="tutorial-4-erosivity-ei30-reusable-jobtoml-batch-runs">Tutorial 4: Erosivity (<em>EI<sub>30</sub></em>), Reusable <code>job.toml</code>, &amp; Batch Runs</h2>
+<h3 id="step-1-compare-multiple-kinetic-energy-equations">Step 1: Compare Multiple Kinetic Energy Equations</h3>
+<p>To calculate storm erosivity using all six classic USDA equations (<code>AH282</code>, <code>AH537</code>, <code>AH703</code>, <code>BF</code>, <code>MM</code>, <code>R2</code>) and drop tiny non-erosive showers (<code>&lt; 0.5 in</code>), run:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">.venv/bin/weppcliff -d Input -f ASOS_BPT_KMQE.csv -o Output -e Export -qc -ei -ee ALL -os -ed 5 -la y</code></pre>
+<p>Open the storm CSV in <code>Export/</code> to inspect storm depth, duration, <em>I<sub>30</sub></em>, kinetic energy (<code>KE_*</code>), and erosivity (<code>EI_*</code>) for every event in the record.</p>
+<h3 id="step-2-save-a-version-controlled-jobtoml-recipe">Step 2: Save a Version-Controlled <code>job.toml</code> Recipe</h3>
+<p>Create <code>kmqe_job.toml</code> in your project folder:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-toml">[weppcliff]
+accept_license = true
+no_banner = true
+seed = 42
+d = &quot;Input&quot;
+f = &quot;ASOS_BPT_KMQE.csv&quot;
+o = &quot;Output&quot;
+e = &quot;Export&quot;
+qc = true
+id = true
+pm = true
+st = true
+gf = &quot;phigi&quot;
+ei = true
+ee = &quot;R2&quot;
+ed = 1
+ir = true</code></pre>
+<p>Run it cleanly with logging:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">.venv/bin/weppcliff --config kmqe_job.toml --quiet --log-file logs/kmqe_run.log</code></pre>
+<h3 id="step-3-process-an-entire-folder-of-stations-in-parallel">Step 3: Process an Entire Folder of Stations in Parallel</h3>
+<p>Put all your project CSVs into <code>Input/WatershedBatch/</code>, omit <code>-f</code>, and let WEPPCLIFF fan out across your CPU cores automatically:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">WEPPCLIFF_ACCEPT_LICENSE=1 .venv/bin/weppcliff -d Input/WatershedBatch -o Output/WatershedBatch -e Export/WatershedBatch -fsp &quot;.*\.csv$&quot; -qc -id -pm -st -gf phigi -ei -ed 1 -ir -mp 8 --no-banner</code></pre>
+<hr />
+<h2 id="tutorial-5-end-to-end-weppcliff-pro-consulting-workflow">Tutorial 5: End-to-End WEPPCLIFF Pro Consulting Workflow</h2>
+<p>Suppose a client gives you only project coordinates (<code>42.212, -71.114</code>) and asks for a validated 4-year WEPP climate file, a QA/QC report they can attach to an engineering submittal, and exports for RUSLE2, SWAT, and QGIS. Here is the entire workflow in six commands:</p>
+<h3 id="step-1-discover-nearby-observing-stations">Step 1: Discover Nearby Observing Stations</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro stations --lat 42.212 --lon -71.114 --limit 5</code></pre>
+<p>This returns the five closest NWS/ASOS stations ranked by distance (km) and elevation so you can pick a primary station and backup donors.</p>
+<h3 id="step-2-download-harmonize-weather-data">Step 2: Download &amp; Harmonize Weather Data</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro fetch --lat 42.212 --lon -71.114 --start 2020-01-01 --end 2023-12-31 -o work/site.csv</code></pre>
+<p>Pro automatically fetches sub-daily rainfall from IEM ASOS and daily weather from NASA POWER, converts <code>SO_RAD</code> straight into Core-ready daily mean <strong>W/m²</strong>, and saves <code>work/site.meta.json</code> recording the exact source URLs and SHA-256 checksum.</p>
+<h3 id="step-3-run-a-one-second-preflight-check">Step 3: Run a One-Second Preflight Check</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro check work/site.csv</code></pre>
+<p>Verify <code>PASS</code>, inspect any missing percentages, and note the suggested CLI flags.</p>
+<h3 id="step-4-fill-multi-month-outages-from-nearby-donors-when-needed">Step 4: Fill Multi-Month Outages from Nearby Donors (When Needed)</h3>
+<p>If your primary gauge has a long outage, fetch one or two neighboring stations and transfer bias-adjusted weather and storm events:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro spatial-fill --target work/site.csv --donor work/neighbor1.csv --donor work/neighbor2.csv -o work/site_filled.csv</code></pre>
+<h3 id="step-5-build-the-cli-file-client-ready-pdf-word-qa-reports">Step 5: Build the <code>.cli</code> File &amp; Client-Ready PDF + Word QA Reports</h3>
+<p>Run Core PHIGI on your prepared file, then generate matching PDF and editable <code>.docx</code> QA reports:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">WEPPCLIFF_ACCEPT_LICENSE=1 weppcliff -d work -f site_filled.csv -o output -e export -qc -id -pm -st -gf phigi -ei -ed 1 -ir --seed 42 --no-banner
+
+weppcliff-pro report --cli output/KMQE.cli --export-dir export --input-file work/site_filled.csv --format both --project &quot;Blue Hill Watershed Study&quot; --client &quot;State Conservation Agency&quot; -o reports/KMQE_QA.pdf</code></pre>
+<p>You now have both <code>reports/KMQE_QA.pdf</code> (ready to submit) and <code>reports/KMQE_QA.docx</code> (ready to edit in Microsoft Word), complete with <code>&gt;= 11 pt</code> charts, monthly climatology tables, and cryptographic SHA-256 provenance linking <code>site_filled.csv</code> → <code>Imputation-Report.json</code> → <code>KMQE.cli</code>.</p>
+<h3 id="step-6-export-to-downstream-models-inspect-in-the-qa-workbench">Step 6: Export to Downstream Models &amp; Inspect in the QA Workbench</h3>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro export --cli output/KMQE.cli --export-dir export --target all -o exports/
+weppcliff-pro gui --cli output/KMQE.cli</code></pre>
+<p>Inside <code>exports/</code> you now have ready-to-import files for <strong>RUSLE2, WEPPcloud, SWAT, HEC-HMS</strong>, and <strong>GIS</strong> (GeoPackage, GeoJSON, GeoTIFF) that open cleanly in QGIS or ArcGIS Pro, while the QA Workbench lets you inspect every chart interactively before delivery.</p>
+        <nav class="pager">
+          <div><a href="technical-documentation.html">&larr; Technical Documentation</a></div>
+          <div><a href="01-getting-started-and-installation.html">01. Getting Started &amp; Install &rarr;</a></div>
+        </nav>
+      </article>
+      <footer class="site-footer">
+        WEPPCLIFF 2.1 Core &amp; Pro Documentation &bull;
+        <a href="https://modelslab.org" target="_blank" rel="noopener noreferrer">MODELS Lab</a> &bull;
+        <a href="https://github.com/ryanpmcg/WEPPCLIFF-Python" target="_blank" rel="noopener noreferrer">GitHub</a> &bull;
+        &copy; 2020&ndash;2026 Ryan P. McGehee, Ph.D. &bull;
+        <a href="WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf">Complete PDF Edition</a>
+      </footer>
+    </main>
+  </div>
+  <script>
+    function copyCode(btn) {
+      const code = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.innerText;
+        btn.innerText = 'Copied!';
+        setTimeout(() => btn.innerText = orig, 1400);
+      });
+    }
+  </script>
+</body>
+</html>

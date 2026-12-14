@@ -4,17 +4,20 @@ Python port of [WEPPCLIFF](https://github.com/ryanpmcg/WEPPCLIFF) — a command-
 
 ## Documentation
 
-User and developer documentation lives in [`Documentation/`](Documentation/):
+Read the full interactive documentation online at **[https://ryanpmcg.github.io/WEPPCLIFF-Python/](https://ryanpmcg.github.io/WEPPCLIFF-Python/)** (all text, tables, and figures typeset at **>= 11 pt**), or browse the local Markdown and PDF editions in [`Documentation/`](Documentation/):
 
-| Document | Description |
-|----------|-------------|
-| [Online Vignettes (Learning Hub)](Documentation/Vignettes/index.md) | **New to WEPPCLIFF? Start here:** 7 hands-on vignettes from installation to PHIGI, EI30 & GIS |
-| [Interactive HTML Portal](Documentation/Vignettes/site/index.html) | Self-contained browser edition (auto-deployed via `.github/workflows/docs.yml`) |
-| [User Guide PDF Backup](Documentation/WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf) | Complete 19-page print-ready PDF edition of all vignettes |
-| [Manual.md](Documentation/Manual.md) | Complete CLI flags, arguments, and usage reference |
-| [Tutorial/](Tutorial/) | Step-by-step tutorial and `AutoTutorial.sh` |
-| [Planning/](Documentation/Planning/) | Implementation plans and agent guide |
-| [JOSS-PAPER/](JOSS-PAPER/) | Draft paper on Python gap filling (PyMICE / PHIGI), multiseed tables, new vs legacy features |
+| Document | Online (GitHub Pages) | Local Markdown & PDF |
+|----------|-----------------------|----------------------|
+| **Documentation Hub** | [ryanpmcg.github.io/WEPPCLIFF-Python](https://ryanpmcg.github.io/WEPPCLIFF-Python/) | [index.md](Documentation/Vignettes/index.md) · [Complete PDF Backup (67 pp.)](Documentation/WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf) |
+| **Installer & Quick Start Guide** | [installer-quick-start.html](https://ryanpmcg.github.io/WEPPCLIFF-Python/installer-quick-start.html) | [installer-quick-start.md](Documentation/Vignettes/installer-quick-start.md) · [PDF](Documentation/WEPPCLIFF-2.1-Installer-Quick-Start-Guide.pdf) |
+| **User Guide** (Core 2.1 + Pro) | [user-guide.html](https://ryanpmcg.github.io/WEPPCLIFF-Python/user-guide.html) | [user-guide.md](Documentation/Vignettes/user-guide.md) · [PDF](Documentation/WEPPCLIFF-2.1-User-Guide.pdf) |
+| **Technical Documentation** | [technical-documentation.html](https://ryanpmcg.github.io/WEPPCLIFF-Python/technical-documentation.html) | [technical-documentation.md](Documentation/Vignettes/technical-documentation.md) · [PDF](Documentation/WEPPCLIFF-2.1-Technical-Documentation.pdf) |
+| **Tutorial Guide** | [tutorial-guide.html](https://ryanpmcg.github.io/WEPPCLIFF-Python/tutorial-guide.html) | [tutorial-guide.md](Documentation/Vignettes/tutorial-guide.md) · [PDF](Documentation/WEPPCLIFF-2.1-Tutorial-Guide.pdf) |
+| **Topic Vignettes (01–07)** | [01](https://ryanpmcg.github.io/WEPPCLIFF-Python/01-getting-started-and-installation.html) · [02](https://ryanpmcg.github.io/WEPPCLIFF-Python/02-your-first-cli-file.html) · [03](https://ryanpmcg.github.io/WEPPCLIFF-Python/03-preparing-your-own-weather-data.html) · [04](https://ryanpmcg.github.io/WEPPCLIFF-Python/04-quality-control-and-gap-filling-phigi.html) · [05](https://ryanpmcg.github.io/WEPPCLIFF-Python/05-erosivity-exports-and-reproducible-jobs.html) · [06](https://ryanpmcg.github.io/WEPPCLIFF-Python/06-commercial-pro-workflows-and-gis.html) · [07](https://ryanpmcg.github.io/WEPPCLIFF-Python/07-troubleshooting-and-faq.html) | [Documentation/Vignettes/](Documentation/Vignettes/) |
+| **CLI Reference Manual** | — | [Documentation/Manual.md](Documentation/Manual.md) |
+| **Software Licensing Guide** | — | [Documentation/LICENSING_GUIDE.md](Documentation/LICENSING_GUIDE.md) · [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) |
+| **JOSS 2.1 Manuscript Draft** | — | [JOSS-PAPER/paper.md](JOSS-PAPER/paper.md) · [paper.bib](JOSS-PAPER/paper.bib) |
+| **Legacy Shell Tutorial & Planning** | — | [Tutorial/](Tutorial/) · [Documentation/Planning/](Documentation/Planning/) |
 
 ## Install
 
@@ -84,7 +87,7 @@ weppcliff.py                         # CLI entry point
 
 WEPPCLIFF Core is dual-licensed:
 
-- **Community / Open Source:** [GNU Affero General Public License v3.0 (AGPL-3.0-or-later)](LICENSE) — free for academic, agency, and open-source use.
-- **Commercial / OEM / Enterprise:** See [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) for commercial licensing (AGPL waiver for SaaS/OEM embedding, signed enterprise installers, commercial Pro tooling, and support SLAs). Contact: `ryanpmcgehee@gmail.com`.
+- **Community / Open Source:** [GNU Affero General Public License v3.0 (AGPL-3.0-or-later)](LICENSE) — free for any use (including academic, agency, open-source, and internal commercial modeling) that strictly complies with AGPL-3.0 terms.
+- **Commercial / OEM / Enterprise:** See [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) and the plain-language [Software Licensing Guide](Documentation/LICENSING_GUIDE.md) for AGPL-3.0 commercial waivers (closed-source SaaS/cloud/OEM embedding), **WEPPCLIFF Pro** access, signed installers, and support agreements. Contact: `ryanpmcgehee@gmail.com`.
 
 See also: [CHANGELOG.md](CHANGELOG.md) | [SECURITY.md](SECURITY.md) | [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) | [CLA.md](CLA.md).

@@ -8,7 +8,9 @@ WEPPCLIFF Core is available under two licensing options:
 
 1. **Community Edition (AGPL-3.0-or-later)**
    - Governed by the [GNU Affero General Public License v3.0](LICENSE).
-   - Free for universities, researchers, government agencies, and open-source projects that comply with AGPL-3.0 terms (including network-use source disclosure when exposed as a service or embedded in redistributed software).
+   - Free for **any use—including academic, government, open-source, and internal commercial modeling—that strictly complies with AGPL-3.0 terms**.
+   - Internal execution without software distribution or external network exposure triggers no source-disclosure obligations. However, exposing WEPPCLIFF Core over a network as a SaaS/cloud service (AGPL-3.0 §13) or embedding it in redistributed software requires releasing the complete corresponding source code of the entire combined application under AGPL-3.0—unless covered by a Commercial License below.
+   - See the plain-language [Software Licensing Guide](Documentation/LICENSING_GUIDE.md) for concrete scenarios and compliance examples.
 
 2. **Commercial & Enterprise License**
    - Grants a non-exclusive commercial license to use, deploy, embed, or distribute WEPPCLIFF Core **without AGPL-3.0 copyleft or source-disclosure obligations**.

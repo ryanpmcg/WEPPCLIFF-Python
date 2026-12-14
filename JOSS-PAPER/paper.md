@@ -1,14 +1,14 @@
 ---
-title: 'WEPPCLIFF (Python): Physics-informed and climate-aware gap filling for soil-loss climate inputs'
+title: 'WEPPCLIFF 2.1 (Python): Physics-informed hierarchical gap filling and multi-climate validation for soil-erosion climate inputs'
 tags:
   - Python
   - WEPP
   - CLIGEN
   - gap filling
-  - MICE
-  - PyMICE
   - PHIGI
+  - PyMICE
   - erosivity
+  - soil erosion
   - USLE
 authors:
   - name: Ryan P. McGehee
@@ -17,201 +17,100 @@ authors:
 affiliations:
   - name: Department of Agricultural and Biosystems Engineering, Iowa State University
     index: 1
-date: 26 July 2026
+date: 13 December 2026
 bibliography: paper.bib
 ---
 
 # Summary
 
-Climate is both a primary driver of erosion and one of the most labor-intensive inputs to soil-loss models such as the Water Erosion Prediction Project [WEPP, @USDA:1995] and the USLE family of erosivity calculations [@Wischmeier:1978; @Renard:1997; @USDA:2013]. The original **WEPPCLIFF** software [@McGehee:2020] is an R command-line tool that quality-checks weather observations, gap-fills missing periods with multivariate imputation [@vanBuuren:2011], separates storms, computes erosion indices, and writes WEPP climate files—including true **breakpoint** precipitation that preserves observed intensity structure rather than discarding it into CLIGEN-style summaries [@Nicks:1995; @USDA:2019].
+Process-based soil-erosion models such as the Water Erosion Prediction Project [WEPP, @USDA:1995] and the USLE/RUSLE2 erosivity family [@Wischmeier:1978; @Renard:1997; @USDA:2013] depend directly on realistic daily meteorology and high-resolution sub-daily rainfall intensity. The original **WEPPCLIFF** software [@McGehee:2020] provided an R command-line workflow to quality-check station observations, gap-fill missing periods via multivariate chained equations [@vanBuuren:2011], separate storms, compute kinetic energy and erosion indices ($EI_{30}$), and write WEPP climate (`.cli`) files—preserving observed **breakpoint** precipitation rather than collapsing storms into synthetic CLIGEN summaries [@Nicks:1995; @USDA:2019].
 
-This paper documents the **Python port of WEPPCLIFF** and a substantial redesign of its gap-filling stack. Beyond a faithful port of core workflows (QC, storm separation, EI, `.cli` export), the new system adds:
-
-1. **PyMICE FCS** — a Python multivariate imputation engine (`-pm`) with midastouch/cart methods, optional nonstationary predictors, and JOMO/PAN blocks [@PyMICE:2026];
-2. **Storm-template sub-daily fill** (`-st`) that preserves breakpoint spacing needed for \(I_{30}\) and EI;
-3. **PHIGI** (*Physics-Informed Hierarchical Generative Imputation*, `-gf phigi`) — a directed L0–L6 pipeline that computes clear-sky radiation, imputes cloud transmittance, applies weather-type structure and Köppen priors [@Beck:2018], and uses a hurdle model for precipitation;
-4. **Climate-aware validation** — precipitation and wind are scored on occurrence, mass, and distributions, not day-matched millimetres or degrees.
-
-Together these changes make gap filling more physically consistent, more transparent (structured imputation reports), and more honestly evaluated for weather variables that are inherently stochastic at the daily scale.
+**WEPPCLIFF 2.1 (Python)** is the open-source (AGPL-3.0) Python successor to R WEPPCLIFF. Beyond full functional parity with the R pipeline, version 2.1 introduces a modular, rigorously tested architecture (`<= 50` lines per production function), a three-state daily precipitation event model distinguishing observed dry days from gauge outages, seven-rule `.cli` structural and physical validation with cryptographic run provenance, an upgraded adaptive **PyMICE** staged engine (`-gf legacy`) [@PyMICE:2026], and **PHIGI** (*Physics-Informed Hierarchical Generative Imputation*, `-gf phigi`)—a directed seven-layer (`L0`–`L6`) gap-filling pipeline combining clear-sky solar astronomy [@Allen:1998], Köppen-Geiger priors [@Beck:2018], seasonal weather-type mixtures, AR(1) temporal neighbor blending, day-of-year stratified quantile wet-event resampling, and exact whole-day storm-template linkage. Validated across **230 US ASOS stations** (50 states plus Puerto Rico; 920 engine runs across Köppen groups A–D with zero errors), PHIGI outperforms legacy MICE on 82%–100% of stations across daily weather variables, eliminates rainfall mass collapse (`0.998` median mass ratio vs. `0.793`), reduces sub-daily $I_{30}$ peak-intensity bias from `-37.0%` to `+1.2%`, and runs `1.73×` faster.
 
 # Statement of need
 
-Erosion models still often run on outdated climate normals or weather-generator parameters rather than quality-controlled observed series [@Srivastava:2019; @McGehee:2018]. Preparing breakpoint WEPP inputs by hand is impractical for multi-year continuous simulation. The R WEPPCLIFF release addressed that tooling gap [@McGehee:2020], but production use exposed structural limits of treating all weather fields as interchangeable continuous MICE targets:
+Continuous soil-erosion simulations routinely rely on outdated climate normals or synthetic weather-generator parameters because preparing clean, gap-free breakpoint climate files from real station networks is slow and error-prone [@Srivastava:2019; @McGehee:2018]. Operational experience with R WEPPCLIFF revealed four structural failure modes when all meteorological fields are imputed as generic continuous targets inside standard MICE:
 
-- Solar radiation is largely deterministic given latitude, day of year, and cloudiness; inventing raw SO_RAD with FCS can corrupt every downstream variable.
-- Precipitation is a mixed discrete–continuous process; day-matched amount error is a poor skill score for gap fills and weather generators.
-- Wind direction is circular; linear RMSE in degrees is misleading.
-- Sub-daily gap fill can collapse inter-breakpoint timing and bias erosivity even when daily totals look acceptable.
+1. **Unphysical solar radiation:** Imputing raw solar irradiance with linear or donor regression ignores latitude, day of year, and clear-sky physics, yielding values that exceed top-of-atmosphere limits or corrupt downstream evapotranspiration.
+2. **Temporal discontinuity and circular distortion:** Cluster-only resampling ignores adjacent observed weather fronts across short 1–5 day gaps, while linear imputation of circular wind direction distorts prevailing wind sectors.
+3. **Rainfall mass collapse:** Applying inverse-distance matching (`midastouch`) to right-skewed wet-day depths pulls imputed precipitation toward the mode of light events, systematically under-predicting cumulative water balance by 20%–50%.
+4. **Sub-daily $I_{30}$ peak attenuation:** Even when daily totals are preserved, linearly resampling mismatched donor breakpoint templates or over-spacing consecutive intervals smears convective storm cores and severely under-predicts $I_{30}$ and $EI_{30}$—the primary drivers of sheet, rill, and interrill soil loss.
 
-A modern stack needs physics where physics is known, hierarchical structure where climate regimes matter, and evaluation metrics aligned with how climate is used in soil-loss modelling (monthly mass, wet-day climate, intensity structure)—not only NA-fill rates.
+WEPPCLIFF 2.1 resolves each failure mode by enforcing physical laws where atmospheric physics is known, preserving empirical storm covariance and convective extremes where weather is stochastic, and evaluating performance with climate- and erosivity-aware metrics across hundreds of stations.
 
-# Software description
+# Software architecture and innovations
 
-## Core pipeline (parity with R WEPPCLIFF)
+## Core pipeline, three-state precipitation, and `.cli` safety
 
-The Python package retains the original WEPPCLIFF mission:
+WEPPCLIFF 2.1 retains complete parity with R WEPPCLIFF—ingesting `.csv`, `.tsv`, delimited `.txt`, and existing `.cli` inputs; converting English or metric units (automatically converting default daily mean `SO_RAD` in $\text{W m}^{-2}$ to $\text{Langleys day}^{-1}$ via $\times 2.0650$ unless `SO_RAD` is explicitly exempted via `-u m SO_RAD`); running physical and empirical quality control (`-qc`: spikes, streaks, sticking, return-period filters); separating storms (`-tth 6.0` h, `-dth 1.27` mm); computing kinetic energy and $EI_{30}$ across six USDA equations (`R2`, `BF`, `MM`, `AH282`, `AH537`, `AH703`) plus user-defined expressions (`USER`); and exporting validated `.cli` files, CSV tables, and compressed `.npz` archives.
 
-- Ingest ASOS/AWOS-style and related station files; unit conversion; datetime control.
-- Quality control (physical limits; spike / streak / stick heuristics).
-- Storm separation (time and depth thresholds) and multi-equation EI / kinetic energy.
-- Export of daily, storm, breakpoint, and WEPP `.cli` products.
-- Plotting and Autotest / tutorial harnesses for regression safety.
+Version 2.1 adds three foundational engineering upgrades:
 
-Installation, CLI flags, and tutorials are documented in the repository `README.md` and `Documentation/Manual.md`.
+- **Three-state daily `EVENT` classification:** Before zero-precipitation rows are filtered, WEPPCLIFF snapshots observed dates on regular-interval gauges (e.g., 15-minute loggers) to distinguish wet (`1.0`), observed dry (`0.0`), and missing outage (`NA`) days, while automatically falling back to legacy `0`/`1` coding with calendar-month Poisson-Gamma outage detection on breakpoint-only records.
+- **Rule 1–7 `.cli` validation:** Every generated `.cli` file is verified before atomic write for declared-vs-actual breakpoint counts (Rule 1), zero starter depth (Rule 2), monotonic timestamps with midnight-wrap handling (Rule 3), non-decreasing cumulative depth (Rule 4), $t \le 24.00\text{ h}$ (Rule 5), non-negative time (Rule 6), and 12 finite monthly header values within physical bounds (Rule 7). Failing files are diverted to `.cli.invalid`.
+- **Reproducible CLI ergonomics:** Declarative `--config job.toml` files, `--seed` determinism (default `42`), `--quiet`, `--no-banner`, `--log-file`, and non-interactive `WEPPCLIFF_ACCEPT_LICENSE=1`.
 
-## Gap-filling engines
+## PHIGI hierarchical gap-filling engine (`L0`–`L6`)
 
-| Engine | CLI | Role |
-| --- | --- | --- |
-| Cluster mean fill | `-id` without `-pm` | Legacy-simple fallback |
-| Staged PyMICE FCS | `-id -pm` (`-gf legacy`) | Multivariate MICE within clusters; default modern staged path |
-| Storm templates | `-st` with `-pm` | Sub-daily precip donor resampling for EI-safe spacing |
-| PHIGI | `-id -pm -gf phigi` | Directed L0–L6 physics-informed pipeline + optional `-ir` report |
+When invoked with `-id -pm -st -gf phigi`, PHIGI executes seven auditable layers:
 
-**PHIGI layers (summary):**
+- **L0 (Clear-sky astronomy):** Computes FAO-56 extraterrestrial ($R_a$) and clear-sky surface radiation ($R^{cs}$) in Langleys/day [@Allen:1998], transforms observed solar radiation to dimensionless cloud transmittance $\tau = \text{SO\_RAD}/R^{cs}$, screens outliers outside `[0.05, 1.15]` (`-tauqc auto`), and models persistence with AR(1) $\rho = 0.45$.
+- **L1 (Köppen-Geiger priors):** Resolves the station climate zone (`-kg AUTO` via 2° grid lookup [@Beck:2018]) to supply calibrated zone $\times$ season shrinkage priors when local observations are sparse.
+- **L2 (Seasonal weather-type mixtures):** Fits per-season full-covariance Gaussian Mixture Models ($k \in [1, 4]$ selected by minimum BIC) over standardized `TAU`, `MIN_TEMP`, `MAX_TEMP`, `W_VEL`, and `DP_TEMP` strictly from local station observations.
+- **L3 (Directed daily posterior + AR(1) temporal blend):** Imputes daily temperature, moisture, and circular wind conditionally within weather types (with optional PyMICE refinement when `-pm` is active), then blends imputed `MIN_TEMP`, `MAX_TEMP`, `DP_TEMP`, and `W_VEL` toward nearest observed neighbors with geometric AR(1) weights ($\phi = 0.65$, $\alpha_{\max} = 0.75$) and enforces hard physical bounds (`MIN_TEMP <= MAX_TEMP`, `DP_TEMP <= MAX_TEMP`, `W_VEL >= 0`).
+- **L4 (Hurdle precipitation + DOY-stratified donors):** Separates occurrence from amount. `EVENT` is sampled from a running-persistence logistic MLE (`[1, τ, prev_wet, month dummies]`) calibrated per calendar month via bisection on the log-odds shift. Wet-day `(PRECIP, BPS, ELEN)` tuples are drawn from complete observed wet days within a $\pm 45$-day circular day-of-year window using **season-stratified jittered-quantile resampling without replacement** (avoiding L2 mild-cluster variance shrinkage), softly aligned to seasonal mean depth via empirical-Bayes clamping (`clip(0.85, 1.18)`, bounded to observed `[min, max]`), and linked by exact donor date.
+- **L5 (Direct whole-day storm-template linkage):** Applies the exact observed donor `DayTemplate` linked from L4 (`bps == donor.bps`), eliminating linear-interpolation peak smearing and median-$I_{30}$ shrinkage, then enforces WEPPCLIFF's end-stamped non-overlap invariant (`DUR[i] <= ANT[i]`) without artificially stretching convective bursts.
+- **L6 (Provenance & confidence):** Writes `Export/Imputation-Report.json` (`-ir`) recording layers executed, strategy tags, imputed counts, confidence tier (`high`/`medium`/`low`), environment versions, and the SHA-256 digest of the input file.
 
-- **L0** — astronomical clear-sky radiation and calendar skeleton.
-- **L1** — Köppen zone and calibrated seasonal priors.
-- **L2** — weather-type mixture components.
-- **L3** — directed daily posterior (\(\tau\), temperatures, moisture, wind); PyMICE optional subroutine.
-- **L4** — hurdle precipitation (occurrence → amount → storm attributes).
-- **L5–L6** — storm generation / template application, EI-oriented checks, export and report.
+The staged **PyMICE** path (`-gf legacy`) remains available for backwards compatibility and comparison, upgraded in v2.1 with an adaptive Gibbs iteration cap (`-io 20`, using `maxit = 1` for single-column missingness and scaling `5..io` on multi-column gaps), predictive mean matching (`pmm`) on right-skewed wet-event attributes, and the shared AR(1) temporal neighbor blend.
 
-Legacy staged fill remains available so users and Autotest can compare engines without abandoning existing workflows.
+# Multi-climate validation across 230 US stations
 
-# Evaluation design
+To test generalization across hydroclimates rather than relying on a single benchmark station, we evaluated upgraded **PHIGI** against upgraded **legacy MICE** across **230 complete 5-year (2019–2023) US ASOS stations** spanning all 50 states and Puerto Rico, pairing sub-daily precipitation from the Iowa Environmental Mesonet [@IEM:ASOS] with daily meteorology from NASA POWER [@NASA:POWER]. Stations span Köppen-Geiger climate groups **A** (tropical, $n = 8$), **B** (arid, $n = 36$), **C** (temperate, $n = 95$), and **D** (continental, $n = 91$). Each station was evaluated under two holdout scenarios: a **10% random holdout** (`holdout_random`) and a **60-day continuous summer block** (`seasonal_gap`), totaling **920 engine runs** with zero execution errors and zero temperature-order violations.
 
-## Why not day-matched precip and wind error?
+Consistent with erosion-modeling use, daily continuous meteorology is scored by holdout RMSE while precipitation is scored by wet/dry occurrence accuracy, holdout total mass ratio (`pred / true`, ideal `1.0`), wet-day depth relative bias, mean sub-daily $I_{30}$ relative bias, and 90th-percentile convective $I_{30}$ (`p90_i30`) relative bias.
 
-For continuous, strongly autocorrelated fields (daily minimum/maximum temperature, dew point, solar radiation under a transmittance model), comparing imputed values to held-out observations on the **same day** is a fair primary metric.
+| Metric (`N = 230` stations) | `holdout_random` MICE / PHIGI (med) | PHIGI win % (*p*) | `seasonal_gap` MICE / PHIGI (med) | PHIGI win % (*p*) |
+| --- | ---: | ---: | ---: | ---: |
+| `MIN_TEMP` RMSE (°C) | 3.48 / **3.12** | **97.4%** (`5.2e-39`) | 3.89 / **2.73** | **97.8%** (`5.0e-39`) |
+| `MAX_TEMP` RMSE (°C) | 3.87 / **3.50** | **96.5%** (`6.2e-39`) | 4.24 / **2.87** | **96.5%** (`8.1e-39`) |
+| `SO_RAD` RMSE (Ly/d) | 179.8 / **118.2** | **99.6%** (`1.8e-39`) | 176.9 / **122.4** | **99.1%** (`4.0e-39`) |
+| `DP_TEMP` RMSE (°C) | 3.85 / **3.48** | **95.7%** (`4.5e-38`) | 4.40 / **3.34** | **91.7%** (`1.1e-34`) |
+| `W_VEL` RMSE (m/s) | 1.24 / **1.16** | **97.0%** (`1.1e-38`) | 1.29 / **0.87** | **100.0%** (`1.7e-39`) |
+| `W_DIR` RMSE (°) | 134.8 / **114.2** | **82.2%** (`1.8e-28`) | 118.0 / **92.9** | **90.0%** (`8.5e-29`) |
+| Rainfall `mass_ratio` (ideal `1.0`) | 0.793 / **0.998** | **65.2%** (`4.7e-05`) | 0.805 / **1.039** | **59.8%** (`4.9e-04`) |
+| Wet-day depth bias (ideal `0%`) | -20.4% / **+1.0%** | **67.0%** (`1.8e-05`) | -16.3% / **+5.3%** | **62.7%** (`1.6e-04`) |
+| Mean $I_{30}$ bias (ideal `0%`) | -37.0% / **+1.2%** | **67.0%** (`2.3e-05`) | -38.5% / **-6.9%** | **63.6%** (`1.6e-03`) |
+| 90th-pct $I_{30}$ bias (ideal `0%`) | -34.3% / **+0.9%** | **60.9%** (`0.090`) | -38.8% / **-5.3%** | **60.5%** (`0.041`) |
+| Wet/dry `event_acc` | 0.572 / **0.611** | **70.4%** (`5.1e-16`) | **0.567** / 0.542 | 44.8% (`0.472`) |
+| Runtime per station (s) | 15.40 / **8.89** | **95.7%** (`1.0e-38`) | 10.71 / **7.52** | **86.1%** (`3.3e-33`) |
 
-For **precipitation** and **wind**, day identity is the wrong scientific target:
+Across both regimes, PHIGI delivers decisive, highly significant improvements in solar radiation (`-34%` and `-31%` RMSE), temperature, dewpoint, wind speed, wind direction, and runtime (`1.73×` faster on random gaps, `1.42×` faster on 60-day blocks), while eliminating the rainfall mass and $I_{30}$ under-prediction observed in legacy MICE (`mean_i30` median `7.87` vs. true `7.96` mm/30 min, `p90_i30` median `19.44` vs. true `18.46` mm/30 min). Two regime-specific nuances are transparently documented in the full per-climate tables (`Development/reports/multistation_200_summary.md`): hyper-arid stations with near-zero summer truth rain produce extreme ratio means for both engines (making medians essential), and on `seasonal_gap` PHIGI is slightly slower in arid class `B` (`4.65 s` vs. `4.26 s`, $p = 0.232$) and slightly lower in day-to-day summer occurrence accuracy in continental class `D` (`0.517` vs. `0.550`, $p = 0.049$) while still matching true wet-day counts (`25` vs. `25`) and slashing $I_{30}$ bias (`-14.0%` vs. `-41.0%`).
 
-| Variable family | Primary metrics in this study | Avoid as primary |
-| --- | --- | --- |
-| Temps / dew / solar | Hold-out RMSE, MAE, \(R^2\) | — |
-| Precipitation | Wet/dry accuracy & F1; monthly & seasonal mass bias; wet-day intensity KS / quantiles; hold-out mass ratio | Day-matched mm RMSE |
-| Wind speed | KS between held-out samples; mean ratio; monthly mean speed bias | Day-matched m/s RMSE |
-| Wind direction | 8-sector histogram total variation; monthly circular-mean error | Day-matched degree RMSE |
+![Daily meteorological RMSE and runtime comparison across 230 US ASOS stations stratified by Köppen-Geiger climate groups A–D (`holdout_random` and `seasonal_gap`).](figures/fig_multistation_weather_runtime.png)
 
-This matches how gap-filled climate is used: to force continuous erosion simulations with realistic **climate statistics**, not to reconstruct a specific lost Tuesday.
+![Rainfall mass-ratio conservation and sub-daily peak intensity ($I_{30}$ and 90th-percentile $I_{30}$) fidelity across 230 US stations for PHIGI versus legacy MICE.](figures/fig_multistation_precip_i30.png)
 
-## Ampute–impute protocol (AutoTest.1 / KMQE)
-
-We use the standard WEPPCLIFF daily export for station AutoTest.1 (KMQE-class ASOS record; \(n = 6940\) days) after full processing. For each random seed:
-
-1. Assign weather clusters on the complete panel.
-2. Ampute under three missingness scenarios: **MCAR** (12% random), **short gaps** (scattered multi-day holes), **long gap** (one contiguous multi-month hole of all variables).
-3. Impute with cluster-wise PyMICE midastouch (`io = 20` iterations in the multiseed study).
-4. Score with the climate-aware metrics above.
-
-The experiment is repeated for **\(N = 30\) independent seeds** (seeds \(0\)–\(29\)). Tables report mean \(\pm\) sample standard deviation across seeds. Full replicate CSVs live under `JOSS-PAPER/results/`.
-
-**Results freeze (2026-07-26):** all 90 jobs (30 seeds \(\times\) 3 scenarios) completed successfully with PyMICE midastouch and `io = 20`. Reproducible via `Development/scripts/autotest1_ampute_impute_multiseed.py`.
-
-# Results
-
-## Multiseed performance (\(N = 30\))
-
-<!-- AUTO:MULTISEED_TABLE -->
-
-Seeds 0–29; PyMICE midastouch; io=20; climate-aware scoring for PRECIP/wind.
-Values are mean ± sample standard deviation across 30 independent seeds.
-
-| Metric | mcar_ampute | short_gaps | long_gap_all |
-| --- | --- | --- | --- |
-| Pointwise RMSE (mean of 4 vars) | 47.182 ± 3.168 | 86.588 ± 8.499 | 84.928 ± 3.340 |
-| MIN_TEMP RMSE (°C) | 4.423 ± 0.530 | 12.220 ± 1.393 | 11.162 ± 0.439 |
-| MAX_TEMP RMSE (°C) | 4.956 ± 0.796 | 13.313 ± 1.533 | 12.187 ± 0.585 |
-| DP_TEMP RMSE (°C) | 5.719 ± 0.615 | 13.604 ± 1.726 | 13.029 ± 0.516 |
-| SO_RAD RMSE (Ly) | 173.630 ± 12.568 | 307.214 ± 32.000 | 303.333 ± 12.377 |
-| PRECIP wet/dry accuracy | 0.985 ± 0.008 | 0.983 ± 0.033 | 0.985 ± 0.013 |
-| PRECIP wet-day F1 | 0.992 ± 0.004 | 0.991 ± 0.017 | 0.992 ± 0.007 |
-| PRECIP monthly mass bias | 0.049 ± 0.008 | 0.011 ± 0.006 | 0.020 ± 0.005 |
-| PRECIP holdout mass ratio | 0.928 ± 0.045 | 0.571 ± 0.327 | 0.701 ± 0.122 |
-| PRECIP wet-day intensity KS | 0.056 ± 0.014 | 0.335 ± 0.102 | 0.126 ± 0.040 |
-| W_VEL speed KS | 0.095 ± 0.025 | 0.199 ± 0.062 | 0.110 ± 0.025 |
-| W_VEL mean ratio | 0.975 ± 0.029 | 0.994 ± 0.086 | 1.013 ± 0.033 |
-| W_VEL monthly mean bias | 0.006 ± 0.001 | 0.002 ± 0.001 | 0.002 ± 0.001 |
-| W_DIR sector TVD | 0.111 ± 0.040 | 0.226 ± 0.082 | 0.102 ± 0.028 |
-| W_DIR monthly circ. mean err (°) | 1.585 ± 0.239 | 0.309 ± 0.100 | 0.503 ± 0.102 |
-
-Full replicates: `Autotest/Output/AmputeImpute/multiseed/replicates.csv`
-
-<!-- /AUTO:MULTISEED_TABLE -->
-
-**Reading the table.**
-
-- **Pointwise RMSE** applies only to MIN_TEMP, MAX_TEMP, DP_TEMP, and SO_RAD. Lower is better.
-- **PRECIP wet/dry accuracy** and **wet-day F1** near 1 indicate correct occurrence structure on held-out days.
-- **Monthly mass bias** near 0 means reconstructed monthly totals stay close to truth after gap fill (the series is truth outside amputed cells).
-- **Holdout mass ratio** near 1 means aggregate millimetres on amputed cells are conserved even though individual days are not matched.
-- **Wet-day intensity KS** near 0 means the *distribution* of wet-day depths matches; it is not a paired-day test.
-- **Wind speed KS** and **sector TVD** near 0, **mean ratio** near 1, and small **monthly circular direction error** indicate climatological wind fidelity.
-
-## Illustrative single-seed climate diagnostics
-
-Figures below are from a representative seed (see also `Autotest/Output/AmputeImpute/`).
-
-![Climate-aware PRECIP metrics by amputation scenario (occurrence, mass, wet-day distribution).](figures/fig_precip_climate.png)
-
-![Monthly reconstructed versus observed precipitation totals after MCAR amputation and fill.](figures/fig_precip_monthly_mcar_ampute.png)
-
-![Wet-day amount Q–Q and density comparison on held-out MCAR cells (distributional, not day-paired).](figures/fig_precip_wetday_mcar_ampute.png)
-
-![Wind climate metrics: speed distribution match and direction sector / monthly circular error.](figures/fig_wind_climate.png)
-
-![Held-out wind direction sector frequencies and speed Q–Q (MCAR).](figures/fig_wind_sectors_mcar_ampute.png)
-
-![Pointwise hold-out RMSE/MAE for temperatures, dew point, and solar radiation only.](figures/fig_pointwise_rmse_mae.png)
-
-# New versus legacy features
-
-Table 2 contrasts the original R / staged-legacy path with the Python PyMICE + PHIGI stack. A machine-readable copy is in `results/TABLE_feature_comparison.md`.
-
-| Capability | Legacy (R WEPPCLIFF / `-gf legacy`) | New (Python PyMICE + PHIGI) |
-| --- | --- | --- |
-| Language / runtime | R + CRAN `mice` | Python 3.10+ + PyMICE FCS |
-| Solar radiation | Generic continuous MICE target | Clear-sky \(R^{cs}\); impute transmittance \(\tau\) (PHIGI) |
-| Climate structure | Calendar month / half-month clusters | Köppen zone, seasons, weather-type mixtures |
-| Precipitation | Joint continuous fill | Hurdle occurrence → amount → storm attributes |
-| Sub-daily precip | Row-wise FCS (spacing at risk) | Storm-template donors (`-st`) for EI-safe timing |
-| Nonstationarity | Not supported | Year-block predictors (`-ns`) |
-| Regional priors | Limited | Calibrated Köppen × season prior store |
-| Temperature order | Soft / ad hoc | Directed stage + hard MIN ≤ MAX constraints |
-| Validation focus | Often day-matched residuals / fill rate | Erosivity-aware + climate-aware metrics |
-| Reporting | Plots / console | Optional JSON imputation report (`-ir`) |
-| Opt-in path | `-id` / `-qi` / `-im` | Adds `-pm`, `-st`, `-ns`, `-kg`, `-jm`, `-gf phigi`, `-tauqc`, `-ir` |
-| Safety | R reference CLI | Autotest + `.cli` parity; `-gf legacy` retained |
-
-# Usage sketch
+# Usage and availability
 
 ```bash
-# Staged PyMICE gap fill (modern default multivariate path)
-python weppcliff.py -f ASOS_BPT_KMQE.csv -la y -id -pm -st
+# Quality control, PHIGI hierarchical gap filling, erosivity, exports, and audit JSON
+weppcliff -d Input -f ASOS_BPT_KMQE.csv -o Output -e Export \
+  -qc -id -pm -st -gf phigi -ei -ed 1 -ir --seed 42 -la y
 
-# Physics-informed hierarchical engine + report
-python weppcliff.py -f ASOS_BPT_KMQE.csv -la y -id -pm -gf phigi -ir
+# Declarative reproducible run via TOML configuration
+WEPPCLIFF_ACCEPT_LICENSE=1 weppcliff --config job.toml --quiet --log-file run.log
 
-# Multiseed climate-aware evaluation (this paper)
-python Development/scripts/autotest1_ampute_impute_multiseed.py --n 30 --workers 4
+# Reproduce the 230-station multi-climate benchmark
+python Development/scripts/run_multistation_benchmark.py \
+  --fetch --run --summarize --workers 20 --max-stations 230 \
+  --scenarios holdout_random,seasonal_gap --seed 42
 ```
 
-# Availability
-
-| Artifact | Location |
-| --- | --- |
-| Python WEPPCLIFF (working tree) | `/Users/home/Software/Grok/WEPPCLIFF` |
-| This paper package | `JOSS-PAPER/` (`paper.md`, `paper.bib`, `figures/`, `results/`) |
-| Multiseed table | `JOSS-PAPER/results/TABLE_multiseed_summary.md` |
-| Feature comparison | `JOSS-PAPER/results/TABLE_feature_comparison.md` |
-| Replicate CSVs | `JOSS-PAPER/results/multiseed_replicates.csv` |
-| Single-seed diagnostics | `Autotest/Output/AmputeImpute/` |
-
-The original R WEPPCLIFF JOSS paper and software remain the archival reference for the 2020 design [@McGehee:2020]. PyMICE is developed alongside WEPPCLIFF as a reusable FCS library [@PyMICE:2026].
+WEPPCLIFF-Python 2.1.0 is publicly archived under the GNU Affero General Public License v3.0 at [https://github.com/ryanpmcg/WEPPCLIFF-Python](https://github.com/ryanpmcg/WEPPCLIFF-Python) (release `v2.1.0`), with online Installer, User, Technical, and Tutorial guides plus downloadable PDFs at [https://ryanpmcg.github.io/WEPPCLIFF-Python/](https://ryanpmcg.github.io/WEPPCLIFF-Python/). The archival R v1.7.1 repository remains at [https://github.com/ryanpmcg/WEPPCLIFF](https://github.com/ryanpmcg/WEPPCLIFF) (tag `v1.7.1`), and the companion `PyMICE` library is maintained at [https://github.com/ryanpmcg/PyMICE](https://github.com/ryanpmcg/PyMICE).
 
 # Acknowledgements
 
-This work builds directly on the R WEPPCLIFF design and validation culture established with colleagues at Purdue University and the USDA ARS National Soil Erosion Research Laboratory [@McGehee:2020].
+This work builds directly on the original R WEPPCLIFF design and erosion-modeling validation culture developed with colleagues at Purdue University and the USDA-ARS National Soil Erosion Research Laboratory [@McGehee:2020]. Multi-climate validation used public meteorological archives from the Iowa Environmental Mesonet [@IEM:ASOS] and NASA Langley Research Center POWER Project [@NASA:POWER].
 
 # References

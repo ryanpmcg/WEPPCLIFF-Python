@@ -18,7 +18,17 @@ Just like `PyMICE` (`https://ryanpmcg.github.io/PyMICE/`), `.github/workflows/do
 3. **Trigger or verify the workflow:**
    - Open **Actions → Deploy Online Vignettes (GitHub Pages)** and click **Run workflow** (or it runs automatically on the push).
    - Live URL: **`https://ryanpmcg.github.io/WEPPCLIFF-Python/`**
-   - Direct PDF download: **`https://ryanpmcg.github.io/WEPPCLIFF-Python/WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf`**
+   - Core Guides:
+     - `https://ryanpmcg.github.io/WEPPCLIFF-Python/installer-quick-start.html`
+     - `https://ryanpmcg.github.io/WEPPCLIFF-Python/user-guide.html`
+     - `https://ryanpmcg.github.io/WEPPCLIFF-Python/technical-documentation.html`
+     - `https://ryanpmcg.github.io/WEPPCLIFF-Python/tutorial-guide.html`
+   - Direct >= 11 pt PDF downloads:
+     - `WEPPCLIFF-2.1-Installer-Quick-Start-Guide.pdf`
+     - `WEPPCLIFF-2.1-User-Guide.pdf`
+     - `WEPPCLIFF-2.1-Technical-Documentation.pdf`
+     - `WEPPCLIFF-2.1-Tutorial-Guide.pdf`
+     - `WEPPCLIFF-2.1-User-Guide-and-Vignettes.pdf` (complete combined backup)
 
 ---
 

@@ -6,6 +6,7 @@ on:
     paths:
       - "Documentation/Vignettes/**"
       - "Development/scripts/build_vignettes_docs.py"
+      - "JOSS-PAPER/figures/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
