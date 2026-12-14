@@ -96,7 +96,7 @@ WEPPCLIFF accepts `.csv`, `.tsv`, delimited `.txt` (via `-delim`), or existing C
 | `AIR_TEMP`, `REL_HUM` | Alt weather | °C / °F, % | Optional sub-daily air temp and relative humidity (`-alt`). |
 | `DT_3` | Daily weather | timestamp (`-dtf3`) | Daily weather date/timestamp. |
 | `MAX_TEMP`, `MIN_TEMP`, `DP_TEMP` | Daily weather | °C / °F | Daily max, min, and dew point temperature. |
-| `SO_RAD` | Daily weather | Langleys/day (cal/cm²/d) | Daily solar radiation. |
+| `SO_RAD` | Daily weather | W/m² (default) → converted to Langleys/day | Daily mean irradiance (`W/m²`); automatically converted to Langleys/day (`× 2.0650`). Pass `-u m SO_RAD` (or `-u e SO_RAD`) if input is already in Langleys/day. |
 | `W_VEL`, `W_DIR` | Daily weather | m/s / mph, degrees | Daily wind speed and direction (0–360°). |
 
 ### Missing Values & Breakpoint vs. Regular-Interval Files

@@ -741,6 +741,7 @@ def _impute_daily_weather_legacy(
     data: WeppcliffData,
 ) -> pd.DataFrame:
     """Run staged legacy PyMICE / mean-fill daily weather imputation."""
+    orig_weather = dly_var_df.copy()
     dly_var_df.iloc[:, :2] = impute_by_cluster_two_pass(
         dly_var_df.iloc[:, :2], "midastouch", ymd_all, data=data
     )
@@ -769,7 +770,9 @@ def _impute_daily_weather_legacy(
     dly_var_df.iloc[:, :7] = impute_by_cluster_two_pass(
         dly_var_df.iloc[:, :7], "midastouch", ymd_all, data=data
     )
-    return dly_var_df
+    from Source.weppcliff_impute.temporal import apply_temporal_neighbor_blend
+
+    return apply_temporal_neighbor_blend(orig_weather, dly_var_df)
 
 
 def _impute_daily_event_flag(
@@ -850,8 +853,10 @@ def _impute_event_characteristics(
         )
     else:
         eve_fil = dly_eve_df.drop(columns=["YYYYMMDD"], errors="ignore")
+        # Use pmm rather than midastouch on right-skewed wet-event PRECIP/BPS/ELEN
+        # to avoid inverse-distance mode collapse toward small storms.
         dly_imp_df = attach_event_dates(
-            impute_by_cluster_two_pass(eve_fil, "midastouch", event_dates, data=data), event_dates
+            impute_by_cluster_two_pass(eve_fil, "pmm", event_dates, data=data), event_dates
         )
 
     missing_pcp = [c for c in ("BPS", "ELEN", "PRECIP") if c not in dly_imp_df.columns]

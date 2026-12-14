@@ -12,9 +12,9 @@ Open `template_breakpoint.csv` to see the exact layout:
 
 ```csv
 DT_1,PRECIP,DT_3,MAX_TEMP,MIN_TEMP,SO_RAD,W_VEL,W_DIR,DP_TEMP,STATION,LAT,LON,ELEV
-2023-01-01 08:00:00,0.0,2023-01-01 00:00:00,6.5,-1.2,185.0,4.8,240.0,-2.5,SAMPLE_BPT,42.2167,-71.1167,199.0
-2023-01-01 08:30:00,3.2,2023-01-02 00:00:00,4.1,-3.0,210.5,3.9,295.0,-4.8,,,,
-2023-01-01 09:00:00,1.8,2023-01-03 00:00:00,7.8,0.5,165.0,5.4,190.0,-0.4,,,,
+2023-01-01 08:00:00,0.0,2023-01-01 00:00:00,6.5,-1.2,89.6,4.8,240.0,-2.5,SAMPLE_BPT,42.2167,-71.1167,199.0
+2023-01-01 08:30:00,3.2,2023-01-02 00:00:00,4.1,-3.0,101.9,3.9,295.0,-4.8,,,,
+2023-01-01 09:00:00,1.8,2023-01-03 00:00:00,7.8,0.5,79.9,5.4,190.0,-0.4,,,,
 2023-01-03 14:00:00,0.0,,,,,,,,,,
 2023-01-03 14:15:00,6.4,,,,,,,,,,
 2023-01-03 14:30:00,2.1,,,,,,,,,,
@@ -38,14 +38,14 @@ DT_1,PRECIP,DT_3,MAX_TEMP,MIN_TEMP,SO_RAD,W_VEL,W_DIR,DP_TEMP,STATION,LAT,LON,EL
 | `DT_3` | Daily date/timestamp | `YYYY-MM-DD HH:MM:SS` (customizable via `-dtf3`) | Same |
 | `MAX_TEMP` | Daily maximum air temperature | **°C** | **°F** |
 | `MIN_TEMP` | Daily minimum air temperature | **°C** | **°F** |
-| `SO_RAD` | Daily total solar radiation | **Langleys/day** | **Langleys/day** |
+| `SO_RAD` | Daily mean solar irradiance (converted automatically to Langleys/day) | **W/m²** | **W/m²** |
 | `W_VEL` | Daily mean wind speed | **m/s** | **mph** |
 | `W_DIR` | Daily wind direction (meteorological, deg clockwise from N) | **0–360°** | **0–360°** |
 | `DP_TEMP` | Daily mean dewpoint temperature | **°C** | **°F** |
 
-> **Solar Radiation Unit Trap!** `SO_RAD` is **always Langleys/day** in both Metric and English modes. To convert from common units:
-> - From **MJ/m²/day**: multiply by **`23.9006`** ($\text{Ly} = \text{MJ/m}^2 \times 10^6 / 41840$)
-> - From **daily mean W/m²**: multiply by **`2.0650`** ($\text{Ly} = \text{W/m}^2 \times 86400 / 41840$)
+> **Solar Radiation Unit Trap!** Under default `-u m` (and `-u e`), WEPPCLIFF expects input `SO_RAD` in **daily mean W/m²** (typically `50–380 W/m²`) and automatically converts it to **Langleys/day** (`× 2.0650 = 86400 / 41840`) for the WEPP `.cli` file:
+> - From **MJ/m²/day** to daily mean **W/m²**: multiply by **`11.5741`** ($\text{W/m}^2 = \text{MJ/m}^2 \times 10^6 / 86400$)
+> - If your spreadsheet is **already in Langleys/day** (`150–750 Ly/day`), pass **`-u m SO_RAD`** (or **`-u e SO_RAD`** for English units) so WEPPCLIFF skips the `W/m² → Langley` conversion instead of doubling it!
 
 ### 3. Station Metadata (Row 0)
 | Column | Meaning | Units |
@@ -74,7 +74,7 @@ DT_1,PRECIP,DT_3,MAX_TEMP,MIN_TEMP,SO_RAD,W_VEL,W_DIR,DP_TEMP,STATION,LAT,LON,EL
 
 1. **Less than one full calendar year**: Standard WEPP continuous simulation (`-sm 1`) requires at least one complete Jan 1–Dec 31 year present in **both** `DT_1` and `DT_3`. For short single-event studies, use `-sm 2`.
 2. **Fahrenheit data run with default `-u m`**: Always pass `-u e` if temperatures are in °F and precipitation is in inches.
-3. **Solar radiation left in MJ/m² or W/m²**: Values around `5–30` (MJ/m²) instead of `150–700` (Langleys) will dramatically under-predict evapotranspiration in WEPP.
+3. **Solar radiation unit mismatch (`MJ/m²` or already-Langley `SO_RAD`)**: Default `-u m` expects **W/m²** (`50–380`) and multiplies by `2.065` to output Langleys/day. Values around `5–30` (`MJ/m²`) will dramatically under-predict ET, while already-Langley values (`200–750`) without `-u m SO_RAD` will double into unphysical `> 1000 Ly/day` radiation!
 4. **Custom date formats**: Excel often saves dates as `1/5/2023 8:30` instead of `2023-01-05 08:30:00`. Pass `-dtf1 "%m/%d/%Y %H:%M"` (and `-dtf3` if daily dates differ).
 5. **UTF-8 BOM from Excel**: Excel's "CSV UTF-8" prepends a hidden byte-order mark (`\ufeff`). WEPPCLIFF 2.1 strips this automatically (`utf-8-sig`), so you're safe!
 6. **Negative precipitation spikes**: Always include `-qc` so negative or impossible readings (`> 2000 mm`) are flagged and replaced rather than corrupting `.cli` depths.

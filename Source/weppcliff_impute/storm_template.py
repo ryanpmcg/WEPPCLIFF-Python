@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -128,8 +129,13 @@ def select_donor_template(
     if not pool:
         return None
 
-    target = np.array([float(bps), float(daily_precip), float(bps) * 5.0, 720.0], dtype=np.float64)
-    feats = np.vstack([t.feature_vector for t in pool])
+    target = np.array([math.log1p(max(float(bps), 0.0)), 2.0 * math.log1p(max(float(daily_precip), 0.0))], dtype=np.float64)
+    feats = np.column_stack(
+        [
+            np.log1p(np.maximum([float(t.bps) for t in pool], 0.0)),
+            2.0 * np.log1p(np.maximum([float(t.daily_precip) for t in pool], 0.0)),
+        ]
+    )
     scale = np.maximum(np.nanstd(feats, axis=0), 1e-6)
     dists = np.linalg.norm((feats - target) / scale, axis=1)
     order = np.argsort(dists)

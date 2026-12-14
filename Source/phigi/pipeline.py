@@ -273,6 +273,7 @@ def phigi_impute_daily_stage(
         or ImputationReport(gf=str(config.gf))
     )
     model = getattr(config, "phigi_weather_types", None)
+    orig_weather = dly_var_df.copy()
     result = impute_daily_posterior(
         dly_var_df,
         yyyymmdd,
@@ -282,6 +283,9 @@ def phigi_impute_daily_stage(
         weather_model=model,
         report=rep,
     )
+    from Source.weppcliff_impute.temporal import apply_temporal_neighbor_blend
+
+    result = apply_temporal_neighbor_blend(orig_weather, result)
     config.phigi_report = rep
     return result
 

@@ -27,8 +27,8 @@ def select_best_i30_candidate(
     candidates: list[pd.DataFrame],
     donor_days: list[pd.DataFrame],
     *,
-    min_ratio: float = 0.25,
-    max_ratio: float = 4.0,
+    min_ratio: float = 0.10,
+    max_ratio: float = 25.0,
     donor_median: float | None = None,
 ) -> tuple[pd.DataFrame | None, EIValidationResult | None, int]:
     """
