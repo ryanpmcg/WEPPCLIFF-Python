@@ -35,13 +35,25 @@
         <h1 id="vignette-6-commercial-pro-workflows-fetch-spatial-donors-qa-reports-gis-desktop-gui">Vignette 6: Commercial Pro Workflows — Fetch, Spatial Donors, QA Reports, GIS &amp; Desktop GUI</h1>
 <blockquote><strong>Audience:</strong> Users of <strong>WEPPCLIFF Pro 2.1</strong> (commercial companion suite). <strong>Goal:</strong> Go from a project latitude/longitude to a validated <code>.cli</code>, client-ready PDF &amp; Word QA reports, and GIS/model exports in minutes — via CLI or Desktop GUI.</blockquote>
 <hr />
+<h2 id="step-0-activate-your-weppcliff-pro-license">Step 0: Activate Your WEPPCLIFF Pro License</h2>
+<p>WEPPCLIFF Pro requires an active commercial or manually issued evaluation license (no public trial):</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash"># Standard workstation (online key -&gt; caches signed 30-day offline Ed25519 lease):
+weppcliff-pro activate WPRO-XXXX-XXXX-XXXX-XXXX
+
+# Air-gapped workstation or Docker (zero outbound network traffic):
+weppcliff-pro install-license /path/to/license.lic
+
+# Inspect active organization attribution &amp; lease status, or release a seat:
+weppcliff-pro license-status
+weppcliff-pro deactivate</code></pre>
+<hr />
 <h2 id="workflow-a-point-and-click-desktop-gui">Workflow A: Point-and-Click Desktop GUI</h2>
 <p>Launch the Desktop Workbench from the Start Menu (<strong>WEPPCLIFF Pro Desktop Workbench</strong>) or terminal:</p>
 <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro gui
 # Or open an existing .cli directly in the Visual QA/QC Workbench:
 weppcliff-pro gui --cli Output/KMQE.cli</code></pre>
-<p>The GUI organizes the entire commercial workflow into 4 tabs:</p>
-<ol><li><strong>Fetch &amp; Spatial Fill</strong> — Discover nearest ASOS stations, fetch &amp; harmonize weather CSVs, or fill multi-week outages from neighboring donor stations.</li><li><strong>Preflight &amp; Run Core</strong> — Run instant preflight checks, save/load <code>job.toml</code> presets, and execute WEPPCLIFF Core with live log output.</li><li><strong>Visual QA/QC Workbench</strong> — Inspect <strong>Monthly Climatology</strong>, <strong>Daily Time Series</strong>, <strong>Year × Month Outage Heatmap</strong>, and <strong>Storm Hyetograph</strong> (cumulative depth + intensity bars) with interactive zoom, pan, and PNG export.</li><li><strong>Reports &amp; GIS Exports</strong> — One-click PDF/DOCX QA reports and RUSLE2 / WEPPcloud / SWAT / HEC-HMS / GIS exports.</li></ol>
+<p>The GUI organizes the entire commercial workflow into 4 tabs (plus a top-bar <strong>License...</strong> manager for online activation, offline <code>.lic</code> import, and seat deactivation):</p>
+<ol><li><strong>Fetch &amp; Spatial Fill</strong> — Discover nearest ASOS stations, fetch &amp; harmonize weather CSVs (including optional GHCNd ID and offline PRISM/NLDAS-2/GHCNd CSVs), or fill multi-week outages from neighboring donor stations (leave Donors blank to auto-fetch the 2 nearest ASOS stations).</li><li><strong>Preflight &amp; Run Core</strong> — Run instant preflight checks, save/load <code>job.toml</code> presets, and execute WEPPCLIFF Core with live log output.</li><li><strong>Visual QA/QC Workbench</strong> — Inspect <strong>Monthly Climatology</strong>, <strong>Daily Time Series</strong>, <strong>Year × Month Outage Heatmap</strong>, and <strong>Storm Hyetograph</strong> (cumulative depth + intensity bars) with interactive zoom, pan, and PNG export.</li><li><strong>Reports &amp; GIS Exports</strong> — One-click PDF/DOCX QA reports and RUSLE2 / WEPPcloud / SWAT / HEC-HMS / GIS exports.</li></ol>
 <hr />
 <h2 id="workflow-b-end-to-end-pro-cli-pipeline">Workflow B: End-to-End Pro CLI Pipeline</h2>
 <h3 id="step-1-discover-nearest-stations-to-your-site">Step 1: Discover Nearest Stations to Your Site</h3>

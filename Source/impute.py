@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from Source.cli_breakpoint_time import effective_precip_dates
 from Source.config import LR, get_config
 from Source.data_model import WeppcliffData
 from Source.missing_precip import assign_daily_event, detect_missing_precip_months
@@ -653,7 +654,7 @@ def _cluster_initial_slots(
         .assign(YYYYMMDD=lambda d: coerce_yyyymmdd_series(d["YYYYMMDD"]))
     )
     pcp_cluster_body = pcp_in.copy()
-    pcp_cluster_body["YYYYMMDD"] = pd.to_datetime(pcp_in["DT_1"], errors="coerce").dt.strftime("%Y%m%d")
+    pcp_cluster_body["YYYYMMDD"] = effective_precip_dates(pcp_in["DT_1"])
     pcp_cluster_body = pcp_cluster_body.merge(day_clusters, on="YYYYMMDD", how="left")
     data[pcp_ts_out] = pcp_cluster_body.dropna(subset=["DT_1", "CLUSTER"]).reset_index(drop=True)
 

@@ -7,6 +7,7 @@ from typing import Sequence, Union
 import numpy as np
 import pandas as pd
 
+from .cli_breakpoint_time import effective_precip_dates
 from .config import WeppcliffConfig
 from .data_model import WeppcliffData
 from .utils import convert_df_type, replace_sentinels_columns
@@ -103,8 +104,7 @@ def fill_agg_df(
 
 
 def _build_daily_precip(pcp_df: pd.DataFrame, *, skipna: bool) -> pd.DataFrame:
-    dt = pd.to_datetime(pcp_df["DT_1"])
-    dates = dt.dt.strftime("%Y%m%d")
+    dates = effective_precip_dates(pcp_df["DT_1"])
 
     daily_stats = pcp_df.groupby(dates).agg(
         BPS=("PRECIP", "size"),

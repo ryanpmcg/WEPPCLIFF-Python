@@ -172,7 +172,7 @@ To process an entire folder of stations at once, simply omit `-f` and point `-d`
 
 ## 5. Using WEPPCLIFF Pro in Everyday Projects
 
-WEPPCLIFF Pro wraps Core 2.1 in seven focused tools built for consulting, agency, and multi-station engineering work:
+WEPPCLIFF Pro wraps Core 2.1 in focused tools built for consulting, agency, and multi-station engineering work. First activate your license (`weppcliff-pro activate WPRO-...` or `weppcliff-pro install-license site.lic`, or click **License...** in the GUI), then run any of the workflow commands:
 
 1. **Catch input problems in 1 second (`weppcliff-pro check`):**
    ```bash
@@ -194,7 +194,7 @@ WEPPCLIFF Pro wraps Core 2.1 in seven focused tools built for consulting, agency
    ```bash
    weppcliff-pro report --cli Output/SITE.cli --format both --project "Watershed Study" -o reports/SITE_QA.pdf
    ```
-   Produces matching PDF and editable Word (`.docx`) verification reports with `>= 11 pt` charts, climatology tables, validation badges, and SHA-256 input/output digests. *(Note: the 7-page V&V Technical Reference PDF is built via Python API `weppcliff_pro.vv_doc.generate_vv_reference_pdf`, not a CLI subcommand.)*
+   Produces matching PDF and editable Word (`.docx`) verification reports with `>= 11 pt` charts, climatology tables, validation badges, licensee provenance attribution, and SHA-256 input/output digests. *(Note: the 9-page V&V Technical Reference PDF is built via Python API `weppcliff_pro.vv_doc.generate_vv_reference_pdf`, not a CLI subcommand.)*
 5. **Export directly to downstream models & GIS (`export`):**
    ```bash
    weppcliff-pro export --cli Output/SITE.cli --target all -o exports/

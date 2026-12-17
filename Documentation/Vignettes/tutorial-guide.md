@@ -175,7 +175,7 @@ WEPPCLIFF_ACCEPT_LICENSE=1 .venv/bin/weppcliff -d Input/WatershedBatch -o Output
 
 ## Tutorial 5: End-to-End WEPPCLIFF Pro Consulting Workflow
 
-Suppose a client gives you only project coordinates (`42.212, -71.114`) and asks for a validated 4-year WEPP climate file, a QA/QC report they can attach to an engineering submittal, and exports for RUSLE2, SWAT, and QGIS. Here is the entire workflow in six commands:
+Suppose a client gives you only project coordinates (`42.212, -71.114`) and asks for a validated 4-year WEPP climate file, a QA/QC report they can attach to an engineering submittal, and exports for RUSLE2, SWAT, and QGIS. Once your Pro license is active (`weppcliff-pro activate WPRO-...` or `weppcliff-pro install-license site.lic`), here is the entire workflow in six commands:
 
 ### Step 1: Discover Nearby Observing Stations
 

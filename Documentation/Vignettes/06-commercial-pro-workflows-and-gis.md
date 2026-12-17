@@ -5,6 +5,24 @@
 
 ---
 
+## Step 0: Activate Your WEPPCLIFF Pro License
+
+WEPPCLIFF Pro requires an active commercial or manually issued evaluation license (no public trial):
+
+```bash
+# Standard workstation (online key -> caches signed 30-day offline Ed25519 lease):
+weppcliff-pro activate WPRO-XXXX-XXXX-XXXX-XXXX
+
+# Air-gapped workstation or Docker (zero outbound network traffic):
+weppcliff-pro install-license /path/to/license.lic
+
+# Inspect active organization attribution & lease status, or release a seat:
+weppcliff-pro license-status
+weppcliff-pro deactivate
+```
+
+---
+
 ## Workflow A: Point-and-Click Desktop GUI
 
 Launch the Desktop Workbench from the Start Menu (**WEPPCLIFF Pro Desktop Workbench**) or terminal:
@@ -15,8 +33,8 @@ weppcliff-pro gui
 weppcliff-pro gui --cli Output/KMQE.cli
 ```
 
-The GUI organizes the entire commercial workflow into 4 tabs:
-1. **Fetch & Spatial Fill** — Discover nearest ASOS stations, fetch & harmonize weather CSVs, or fill multi-week outages from neighboring donor stations.
+The GUI organizes the entire commercial workflow into 4 tabs (plus a top-bar **License...** manager for online activation, offline `.lic` import, and seat deactivation):
+1. **Fetch & Spatial Fill** — Discover nearest ASOS stations, fetch & harmonize weather CSVs (including optional GHCNd ID and offline PRISM/NLDAS-2/GHCNd CSVs), or fill multi-week outages from neighboring donor stations (leave Donors blank to auto-fetch the 2 nearest ASOS stations).
 2. **Preflight & Run Core** — Run instant preflight checks, save/load `job.toml` presets, and execute WEPPCLIFF Core with live log output.
 3. **Visual QA/QC Workbench** — Inspect **Monthly Climatology**, **Daily Time Series**, **Year × Month Outage Heatmap**, and **Storm Hyetograph** (cumulative depth + intensity bars) with interactive zoom, pan, and PNG export.
 4. **Reports & GIS Exports** — One-click PDF/DOCX QA reports and RUSLE2 / WEPPcloud / SWAT / HEC-HMS / GIS exports.

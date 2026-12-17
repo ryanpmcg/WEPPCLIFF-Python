@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from Source.cli_breakpoint_time import effective_precip_dates
+
 
 def _merge_duplicate_times(df: pd.DataFrame) -> pd.DataFrame:
     out = df.sort_values("DT_1").reset_index(drop=True)
@@ -117,7 +119,7 @@ def resolve_overlaps(
     work = _merge_duplicate_times(work)
 
     if date_col not in work.columns:
-        work[date_col] = work["DT_1"].dt.strftime("%Y%m%d")
+        work[date_col] = effective_precip_dates(work["DT_1"])
 
     parts = [
         _resolve_day_intervals(grp, min_gap_min=min_gap_min, end_stamped=end_stamped)

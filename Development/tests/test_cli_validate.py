@@ -7,7 +7,6 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,13 +53,25 @@ def test_autotest1_cli_has_no_validation_errors() -> None:
     assert violations == []
 
 
-def test_midnight_wrap_allowed() -> None:
+def test_midnight_wrap_rejected_by_default() -> None:
+    bps = [
+        Breakpoint(23.9, 0.0),
+        Breakpoint(24.0, 0.5),
+        Breakpoint(0.5, 1.5),
+    ]
+    violations = validate_breakpoint_sequence(
+        bps, date_key="2021-08-10", stage="test", declared=3
+    )
+    assert any(v.rule == 3 and v.severity == "error" for v in violations)
+
+
+def test_midnight_wrap_can_be_opted_in_for_legacy_inspection() -> None:
     bps = [
         Breakpoint(24.0, 0.0),
         Breakpoint(0.5, 1.5),
     ]
     violations = validate_breakpoint_sequence(
-        bps, date_key="2000-01-01", stage="test", declared=2
+        bps, date_key="2000-01-01", stage="test", declared=2, allow_midnight_wrap=True
     )
     assert violations == []
 
@@ -103,7 +114,7 @@ def test_rle_matches_counter_gap_aggregation() -> None:
         rle_lens.append(count)
 
     updated = np.zeros(10, dtype=float)
-    for val, length in zip(rle_vals, rle_lens):
+    for val, length in zip(rle_vals, rle_lens, strict=True):
         updated[val] += length
 
     counter_updated = np.zeros(10, dtype=float)

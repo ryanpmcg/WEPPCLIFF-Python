@@ -2,8 +2,24 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
 MIDNIGHT_END = 24.0
 MIDNIGHT_TOLERANCE = 1e-6
+
+
+def effective_precip_dates(dt: pd.Series) -> pd.Series:
+    """Return hydrological calendar dates (``YYYYMMDD``) for interval-ending timestamps.
+
+    Exact-midnight timestamps (``00:00:00``) represent the end of the previous
+    calendar day (``24:00:00`` on ``D - 1``), not the start of day ``D``.
+    """
+    parsed = pd.to_datetime(dt, format="mixed", errors="coerce")
+    is_midnight = (
+        (parsed.dt.hour == 0) & (parsed.dt.minute == 0) & (parsed.dt.second == 0)
+    )
+    adjusted = parsed - pd.to_timedelta(is_midnight.fillna(False).astype(int), unit="D")
+    return adjusted.dt.strftime("%Y%m%d")
 
 
 def interval_crosses_midnight(clock_hour: str, clock_min: str, dur_min: float) -> bool:

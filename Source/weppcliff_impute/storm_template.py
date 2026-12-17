@@ -38,9 +38,11 @@ class DayTemplate:
 
 def _minute_of_day(dt: pd.Series) -> NDArray[np.float64]:
     parsed = pd.to_datetime(dt)
-    return (parsed.dt.hour * 60 + parsed.dt.minute + parsed.dt.second / 60.0).to_numpy(
+    mods = (parsed.dt.hour * 60 + parsed.dt.minute + parsed.dt.second / 60.0).to_numpy(
         dtype=np.float64
     )
+    # Exact midnight (00:00:00) ends the previous hydrological day (minute 1440).
+    return np.where(mods == 0.0, 1440.0, mods)
 
 
 def extract_day_templates(

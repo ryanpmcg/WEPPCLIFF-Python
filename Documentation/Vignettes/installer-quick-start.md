@@ -128,11 +128,12 @@ Run the version check—you should see `WEPPCLIFF 2.1.0`:
 1. Double-click **`WEPPCLIFF-Pro-2.1.0-Setup-x64.exe`**.
 2. Follow the short setup wizard. Because it installs into your user directory (`PrivilegesRequired=lowest`), you do **not** need IT administrator rights.
 3. Keep **"Add WEPPCLIFF Pro to user PATH (recommended)"** checked so `weppcliff` and `weppcliff-pro` work in any new PowerShell window.
-4. Once finished, your Start Menu contains four shortcuts:
-   - **WEPPCLIFF Pro QA Workbench** — launches the interactive desktop GUI (`weppcliff-pro gui`)
+4. Once finished, your Start Menu contains five user shortcuts:
+   - **WEPPCLIFF Pro Desktop Workbench** — launches the interactive desktop GUI (`weppcliff-pro gui`)
    - **WEPPCLIFF Pro Command Prompt** — opens PowerShell with both `weppcliff` and `weppcliff-pro` ready and verifies both versions automatically
-   - **WEPPCLIFF 2.1 Manual** — opens the complete CLI reference
-   - **WEPPCLIFF 2.1 V&V Technical Reference** — opens the verification and validation PDF
+   - **WEPPCLIFF Quick Start Guide** — opens this installation and smoke-test PDF
+   - **WEPPCLIFF User Guide** — opens the complete Core + Pro User Guide PDF
+   - **WEPPCLIFF 2.1 V&V Technical Reference** — opens the 9-page verification and validation PDF
 
 ### Option B: Python Install Alongside Core
 
@@ -152,21 +153,27 @@ From the parent workspace directory containing both `2.1/` and `pro/`, build one
 docker build -f pro/packaging/Dockerfile -t weppcliff-pro:2.1.0 .
 ```
 
-The container automatically sets `WEPPCLIFF_ACCEPT_LICENSE=1`, runs as a non-root `weppcliff` user, and mounts your data in `/work`:
+The container automatically sets `WEPPCLIFF_ACCEPT_LICENSE=1`, runs as a non-root `weppcliff` user, and mounts your data and offline `.lic` license in `/work`:
 
 ```bash
-docker run --rm -v "$(pwd):/work" weppcliff-pro:2.1.0 --help
+docker run --rm -e WEPPCLIFF_PRO_LICENSE=/work/license.lic -v "$(pwd):/work" weppcliff-pro:2.1.0 license-status
 ```
 
-### Confirming Your Pro Installation
+### Confirming Your Pro Installation & Activating Your Seat
 
 ```bash
 weppcliff-pro --version
 # Expected output: WEPPCLIFF Pro 2.1.0
 
 weppcliff-pro --help
-# Lists all 7 commands: check, stations, fetch, report, spatial-fill, export, gui
+# Lists workflow commands (check, stations, fetch, spatial-fill, report, export, gui)
+# and license commands (activate, install-license, license-status, deactivate)
 ```
+
+Before running Pro commands (there is no public trial), activate your commercial license:
+
+- **Standard workstation (online key):** Run `weppcliff-pro activate WPRO-XXXX-XXXX-XXXX-XXXX` (or open **WEPPCLIFF Pro Desktop Workbench** and click **License...**). This binds a hashed machine ID and caches a signed **30-day offline Ed25519 lease** refreshed silently when online. Use `weppcliff-pro deactivate` to move your seat to another computer.
+- **Air-gapped workstation or Docker (offline `.lic`):** Run `weppcliff-pro install-license path\to\license.lic`, set `WEPPCLIFF_PRO_LICENSE` (to the file path or inline JSON), or place the file at `%LOCALAPPDATA%\WEPPCLIFF-Pro\license.lic` (Windows) or `~/.config/weppcliff-pro/license.lic` (Linux/Docker). Zero outbound network traffic is required.
 
 ---
 

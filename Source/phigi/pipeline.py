@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from Source.cli_breakpoint_time import effective_precip_dates
 from Source.phigi.dates import coerce_yyyymmdd_series
 from Source.phigi.l2_weather_types import (
     WeatherTypeModel,
@@ -185,7 +186,7 @@ def _wire_data_slot_clusters(
             data[dly_ts_out] = slot.merge(lut, on="YYYYMMDD", how="left")
     if pcp_ts_out is not None:
         pcp = data.slot_df(pcp_ts_out).copy()
-        pcp["YYYYMMDD"] = pd.to_datetime(pcp["DT_1"], errors="coerce").dt.strftime("%Y%m%d")
+        pcp["YYYYMMDD"] = effective_precip_dates(pcp["DT_1"])
         pcp = pcp.drop(columns=["CLUSTER"], errors="ignore")
         data[pcp_ts_out] = pcp.merge(lut, on="YYYYMMDD", how="left")
 

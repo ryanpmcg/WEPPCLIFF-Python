@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from Source.cli_breakpoint_time import effective_precip_dates
 from Source.weppcliff_impute.adapter import ImputeConfig, _config_from_any, _run_mice_on_frame
 from Source.weppcliff_impute.diagnostics import ImputationReport
 from Source.weppcliff_impute.ei_validate import (
@@ -160,7 +161,7 @@ def impute_subdaily_timeseries(
     dates = daily_events.copy()
     dates["YYYYMMDD"] = dates["YYYYMMDD"].astype(str)
     if "YYYYMMDD" not in work.columns and "DT_1" in work.columns:
-        work["YYYYMMDD"] = pd.to_datetime(work["DT_1"]).dt.strftime("%Y%m%d")
+        work["YYYYMMDD"] = effective_precip_dates(work["DT_1"])
 
     rng = np.random.default_rng(config.seed)
     out_parts = [

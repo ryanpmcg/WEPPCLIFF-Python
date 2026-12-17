@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from Source.cli_breakpoint_time import effective_precip_dates
 from Source.phigi.l1_priors import load_default_priors
 from Source.phigi.l5_ei_validate import (
     EIValidationResult,
@@ -140,7 +141,7 @@ def _donor_days_for_cluster(
     if "YYYYMMDD" in sub.columns:
         groups = [grp.copy() for _, grp in sub.groupby(sub["YYYYMMDD"].astype(str), sort=False)]
     elif "DT_1" in sub.columns:
-        ymd = pd.to_datetime(sub["DT_1"], errors="coerce").dt.strftime("%Y%m%d")
+        ymd = effective_precip_dates(sub["DT_1"])
         groups = [grp.copy() for _, grp in sub.groupby(ymd, sort=False)]
     else:
         return [sub.copy()]
@@ -418,7 +419,7 @@ def _prepare_subdaily_context(
     """Prepare normalized sub-daily working frame, templates, zone, and RNG."""
     work = imp_df.copy()
     if "YYYYMMDD" not in work.columns and "DT_1" in work.columns:
-        work["YYYYMMDD"] = pd.to_datetime(work["DT_1"]).dt.strftime("%Y%m%d")
+        work["YYYYMMDD"] = effective_precip_dates(work["DT_1"])
     value_cols = [c for c in ("DUR", "PRECIP", "HOUR", "MINUTE", "SECOND") if c in work.columns]
     dates = daily_events.copy()
     dates["YYYYMMDD"] = dates["YYYYMMDD"].astype(str)

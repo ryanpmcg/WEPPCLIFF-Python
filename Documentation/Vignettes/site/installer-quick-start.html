@@ -79,7 +79,7 @@ pip install -e .</code></pre>
 <hr />
 <h2 id="3-installing-weppcliff-pro">3. Installing WEPPCLIFF Pro</h2>
 <h3 id="option-a-standalone-windows-installer-easiest-no-python-needed">Option A: Standalone Windows Installer (Easiest — No Python Needed)</h3>
-<ol><li>Double-click <strong><code>WEPPCLIFF-Pro-2.1.0-Setup-x64.exe</code></strong>.</li><li>Follow the short setup wizard. Because it installs into your user directory (<code>PrivilegesRequired=lowest</code>), you do <strong>not</strong> need IT administrator rights.</li><li>Keep <strong>&quot;Add WEPPCLIFF Pro to user PATH (recommended)&quot;</strong> checked so <code>weppcliff</code> and <code>weppcliff-pro</code> work in any new PowerShell window.</li><li>Once finished, your Start Menu contains four shortcuts: - <strong>WEPPCLIFF Pro QA Workbench</strong> — launches the interactive desktop GUI (<code>weppcliff-pro gui</code>) - <strong>WEPPCLIFF Pro Command Prompt</strong> — opens PowerShell with both <code>weppcliff</code> and <code>weppcliff-pro</code> ready and verifies both versions automatically - <strong>WEPPCLIFF 2.1 Manual</strong> — opens the complete CLI reference - <strong>WEPPCLIFF 2.1 V&amp;V Technical Reference</strong> — opens the verification and validation PDF</li></ol>
+<ol><li>Double-click <strong><code>WEPPCLIFF-Pro-2.1.0-Setup-x64.exe</code></strong>.</li><li>Follow the short setup wizard. Because it installs into your user directory (<code>PrivilegesRequired=lowest</code>), you do <strong>not</strong> need IT administrator rights.</li><li>Keep <strong>&quot;Add WEPPCLIFF Pro to user PATH (recommended)&quot;</strong> checked so <code>weppcliff</code> and <code>weppcliff-pro</code> work in any new PowerShell window.</li><li>Once finished, your Start Menu contains five user shortcuts: - <strong>WEPPCLIFF Pro Desktop Workbench</strong> — launches the interactive desktop GUI (<code>weppcliff-pro gui</code>) - <strong>WEPPCLIFF Pro Command Prompt</strong> — opens PowerShell with both <code>weppcliff</code> and <code>weppcliff-pro</code> ready and verifies both versions automatically - <strong>WEPPCLIFF Quick Start Guide</strong> — opens this installation and smoke-test PDF - <strong>WEPPCLIFF User Guide</strong> — opens the complete Core + Pro User Guide PDF - <strong>WEPPCLIFF 2.1 V&amp;V Technical Reference</strong> — opens the 9-page verification and validation PDF</li></ol>
 <h3 id="option-b-python-install-alongside-core">Option B: Python Install Alongside Core</h3>
 <p>If you already set up a <code>.venv</code> for Core and have access to the WEPPCLIFF Pro package folder, activate your Core environment and install Pro right into it:</p>
 <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">pip install -e /path/to/weppcliff-pro</code></pre>
@@ -87,14 +87,17 @@ pip install -e .</code></pre>
 <h3 id="option-c-containerized-docker-image-linux-servers-cloud">Option C: Containerized Docker Image (Linux Servers &amp; Cloud)</h3>
 <p>From the parent workspace directory containing both <code>2.1/</code> and <code>pro/</code>, build one self-contained image bundling Core 2.1, Pro 2.1, and all dependencies:</p>
 <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">docker build -f pro/packaging/Dockerfile -t weppcliff-pro:2.1.0 .</code></pre>
-<p>The container automatically sets <code>WEPPCLIFF_ACCEPT_LICENSE=1</code>, runs as a non-root <code>weppcliff</code> user, and mounts your data in <code>/work</code>:</p>
-<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">docker run --rm -v &quot;$(pwd):/work&quot; weppcliff-pro:2.1.0 --help</code></pre>
-<h3 id="confirming-your-pro-installation">Confirming Your Pro Installation</h3>
+<p>The container automatically sets <code>WEPPCLIFF_ACCEPT_LICENSE=1</code>, runs as a non-root <code>weppcliff</code> user, and mounts your data and offline <code>.lic</code> license in <code>/work</code>:</p>
+<pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">docker run --rm -e WEPPCLIFF_PRO_LICENSE=/work/license.lic -v &quot;$(pwd):/work&quot; weppcliff-pro:2.1.0 license-status</code></pre>
+<h3 id="confirming-your-pro-installation-activating-your-seat">Confirming Your Pro Installation &amp; Activating Your Seat</h3>
 <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro --version
 # Expected output: WEPPCLIFF Pro 2.1.0
 
 weppcliff-pro --help
-# Lists all 7 commands: check, stations, fetch, report, spatial-fill, export, gui</code></pre>
+# Lists workflow commands (check, stations, fetch, spatial-fill, report, export, gui)
+# and license commands (activate, install-license, license-status, deactivate)</code></pre>
+<p>Before running Pro commands (there is no public trial), activate your commercial license:</p>
+<ul><li><strong>Standard workstation (online key):</strong> Run <code>weppcliff-pro activate WPRO-XXXX-XXXX-XXXX-XXXX</code> (or open <strong>WEPPCLIFF Pro Desktop Workbench</strong> and click <strong>License...</strong>). This binds a hashed machine ID and caches a signed <strong>30-day offline Ed25519 lease</strong> refreshed silently when online. Use <code>weppcliff-pro deactivate</code> to move your seat to another computer.</li><li><strong>Air-gapped workstation or Docker (offline <code>.lic</code>):</strong> Run <code>weppcliff-pro install-license path\to\license.lic</code>, set <code>WEPPCLIFF_PRO_LICENSE</code> (to the file path or inline JSON), or place the file at <code>%LOCALAPPDATA%\WEPPCLIFF-Pro\license.lic</code> (Windows) or <code>~/.config/weppcliff-pro/license.lic</code> (Linux/Docker). Zero outbound network traffic is required.</li></ul>
 <hr />
 <h2 id="4-accepting-the-license-agreement">4. Accepting the License Agreement</h2>
 <p>The first time you run <code>weppcliff</code> in an interactive terminal, it displays a brief license banner and asks you to type <code>y</code> to continue. Whenever you run WEPPCLIFF inside a script, batch job, or automated workflow, skip the prompt in either of two ways:</p>

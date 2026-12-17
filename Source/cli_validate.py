@@ -10,6 +10,8 @@ from typing import Sequence
 import numpy as np
 import pandas as pd
 
+from Source.cli_breakpoint_time import effective_precip_dates
+
 # NA-aware daily row (bf=1): day month year breaks + six weather fields.
 _NUM = r"(-?\d+\.\d+|NA)"
 DAILY_LINE_RE = re.compile(
@@ -87,8 +89,7 @@ def is_breakpoint_cli(header: str) -> bool:
 def validate_raw_bps(daily_df: pd.DataFrame, pcp_df: pd.DataFrame) -> list[Violation]:
     """Checkpoint A: slot-10 BPS must match slot-5 row counts."""
     violations: list[Violation] = []
-    dt = pd.to_datetime(pcp_df["DT_1"], format="mixed", errors="coerce")
-    counts = dt.dt.strftime("%Y%m%d").value_counts()
+    counts = effective_precip_dates(pcp_df["DT_1"]).value_counts()
 
     ymd = daily_df["YYYYMMDD"].astype(str)
     expected = ymd.map(lambda d: int(counts.get(d, 0)))
@@ -358,7 +359,7 @@ def validate_breakpoint_sequence(
     date_key: str,
     stage: str,
     declared: int,
-    allow_midnight_wrap: bool = True,
+    allow_midnight_wrap: bool = False,
     check_negative_start: bool = True,
 ) -> list[Violation]:
     """Rules 1–5 (+ optional rule 6 warn) on a day's breakpoint lines."""

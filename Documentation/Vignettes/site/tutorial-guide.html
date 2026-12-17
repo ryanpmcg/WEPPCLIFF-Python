@@ -117,7 +117,7 @@ ir = true</code></pre>
 <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">WEPPCLIFF_ACCEPT_LICENSE=1 .venv/bin/weppcliff -d Input/WatershedBatch -o Output/WatershedBatch -e Export/WatershedBatch -fsp &quot;.*\.csv$&quot; -qc -id -pm -st -gf phigi -ei -ed 1 -ir -mp 8 --no-banner</code></pre>
 <hr />
 <h2 id="tutorial-5-end-to-end-weppcliff-pro-consulting-workflow">Tutorial 5: End-to-End WEPPCLIFF Pro Consulting Workflow</h2>
-<p>Suppose a client gives you only project coordinates (<code>42.212, -71.114</code>) and asks for a validated 4-year WEPP climate file, a QA/QC report they can attach to an engineering submittal, and exports for RUSLE2, SWAT, and QGIS. Here is the entire workflow in six commands:</p>
+<p>Suppose a client gives you only project coordinates (<code>42.212, -71.114</code>) and asks for a validated 4-year WEPP climate file, a QA/QC report they can attach to an engineering submittal, and exports for RUSLE2, SWAT, and QGIS. Once your Pro license is active (<code>weppcliff-pro activate WPRO-...</code> or <code>weppcliff-pro install-license site.lic</code>), here is the entire workflow in six commands:</p>
 <h3 id="step-1-discover-nearby-observing-stations">Step 1: Discover Nearby Observing Stations</h3>
 <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code class="lang-bash">weppcliff-pro stations --lat 42.212 --lon -71.114 --limit 5</code></pre>
 <p>This returns the five closest NWS/ASOS stations ranked by distance (km) and elevation so you can pick a primary station and backup donors.</p>

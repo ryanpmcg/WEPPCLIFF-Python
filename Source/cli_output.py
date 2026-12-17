@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from Source.cli_breakpoint_time import first_breakpoint_time
+from Source.cli_breakpoint_time import effective_precip_dates, first_breakpoint_time
 from Source.cli_emission import build_pcp_emit_context, emit_day_breakpoints
 from Source.cli_validate import (
     CLIValidationError,
@@ -160,50 +160,51 @@ def generate_header_data(data: WeppcliffData) -> str:
     return h1 + h2 + h3 + h4 + h5
 
 
+def _filter_pcp_to_daily_window(
+    pcp_df: pd.DataFrame,
+    daily_df: pd.DataFrame,
+) -> pd.DataFrame:
+    """Restrict precip rows to those whose hydrological date is in *daily_df*."""
+    if pcp_df.empty or daily_df.empty:
+        return pcp_df.iloc[0:0].copy()
+    valid_days = set(daily_df["YYYYMMDD"].astype(str))
+    eff_ymd = effective_precip_dates(pcp_df["DT_1"])
+    return pcp_df.loc[eff_ymd.isin(valid_days)].reset_index(drop=True)
+
+
 def _compute_adjusted_bps(daily_df: pd.DataFrame, pcp_df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """Compute base and rain-gap-adjusted breakpoint counts per day."""
-    from collections import Counter
-
+    """Compute base and rain-gap-adjusted breakpoint counts per hydrological day."""
     daily_ymd = daily_df["YYYYMMDD"].astype(str).to_numpy()
-    pcp_dt = pcp_df["DT_1"]
-    pcp_times = (
-        pcp_dt.dt.hour * 3600 + pcp_dt.dt.minute * 60 + pcp_dt.dt.second
-    ).replace(0, 24 * 3600)
-    clock_resets = pcp_times.diff()
-    ant = pcp_df["ANT"].to_numpy(dtype=float) if "ANT" in pcp_df.columns else np.zeros(len(pcp_df))
-    dur_col = pcp_df["DUR"].to_numpy(dtype=float)
-    btw_col = pcp_df["BTW"].to_numpy(dtype=float) if "BTW" in pcp_df.columns else np.zeros(len(pcp_df))
+    filtered = _filter_pcp_to_daily_window(pcp_df, daily_df)
+    if filtered.empty:
+        zeros = np.zeros(len(daily_df), dtype=float)
+        return zeros, zeros.copy()
 
-    # R intends to reassign exact-midnight precip rows to the previous day for
-    # BPS, but R compares integer YYYYMMDD to character decrease_days with
-    # %in%, so the adjustment never applies. Skip it for R .cli parity.
-    updated_bps = daily_df["BPS"].to_numpy(dtype=float).copy()
-    pos = updated_bps > 0
-    updated_bps[pos] = updated_bps[pos] + 1
+    eff_ymd = effective_precip_dates(filtered["DT_1"])
+    counts = eff_ymd.value_counts()
+    raw_bps = np.array([int(counts.get(d, 0)) for d in daily_ymd], dtype=float)
+    nbrkpt_vals = np.where(raw_bps > 0, raw_bps + 1.0, 0.0)
+    updated_bps = nbrkpt_vals.copy()
 
-    pcp_new_days = pcp_df.index[(clock_resets < 0) | (ant >= 1440) | (dur_col >= 1440)]
-    pcp_rain_gap = pcp_df.index[btw_col > 0]
-    pcp_gap_increase = pcp_rain_gap.difference(pcp_new_days)
-    gap_days: list[str] = []
-    for idx in pcp_gap_increase:
-        dt = pcp_df.loc[idx, "DT_1"]
-        if dt.strftime("%H%M%S") == "000000":
-            dt = dt - pd.Timedelta(hours=24)
-        gap_days.append(dt.strftime("%Y%m%d"))
-
-    increase_rows: list[int] = []
-    for day in gap_days:
-        increase_rows.extend(np.where(daily_ymd == day)[0].tolist())
-    nbrkpt_vals = updated_bps.copy()
-    if increase_rows:
-        for row_idx, count in Counter(increase_rows).items():
-            updated_bps[row_idx] += count
+    btw_col = (
+        filtered["BTW"].to_numpy(dtype=float)
+        if "BTW" in filtered.columns
+        else np.zeros(len(filtered), dtype=float)
+    )
+    eff_arr = eff_ymd.to_numpy(dtype=str)
+    same_day = np.zeros(len(filtered), dtype=bool)
+    if len(filtered) > 1:
+        same_day[1:] = eff_arr[1:] == eff_arr[:-1]
+    gap_counts = pd.Series(eff_arr[same_day & (btw_col > 0)]).value_counts()
+    for idx, day in enumerate(daily_ymd):
+        updated_bps[idx] += float(gap_counts.get(day, 0))
     return nbrkpt_vals, updated_bps
 
 
 def _build_cligen_daily_precip(pcp_df: pd.DataFrame) -> pd.DataFrame:
     """Summarize daily AMOUNT, DURATION, TP, and IP from sub-daily precip."""
-    by_date = pcp_df.groupby(pcp_df["DT_1"].dt.date, sort=True)
+    eff_ymd = effective_precip_dates(pcp_df["DT_1"])
+    by_date = pcp_df.groupby(eff_ymd, sort=True)
     pcpDF = by_date["PRECIP"].sum().reset_index()
     durDF = by_date["DUR"].sum().reset_index()
     intDF = by_date["INT"].max().reset_index()
@@ -230,7 +231,7 @@ def _build_cligen_daily_precip(pcp_df: pd.DataFrame) -> pd.DataFrame:
             tpk_vals.append(0)
 
     return pd.DataFrame({
-        "YYYYMMDD": pd.to_datetime(pcpDF.iloc[:, 0]).dt.strftime("%Y%m%d"),
+        "YYYYMMDD": pcpDF.iloc[:, 0].astype(str),
         "AMOUNT": pcpDF["PRECIP"],
         "DURATION": durDF["DUR"] / 60,
         "TP": tpk_vals,
@@ -320,13 +321,14 @@ def _resolve_cli_window(
 
     storm_locs = pcp_df.index[pcp_df["SID"] == int(config.sid)] if "SID" in pcp_df.columns else pcp_df.index
     if len(storm_locs):
+        eff_ymd = effective_precip_dates(pcp_df["DT_1"])
         storm_loc = storm_locs.min()
         end_loc = storm_locs.max()
-        start = pd.Timestamp(pcp_df.loc[storm_loc, "DT_1"]).normalize()
-        end = pd.Timestamp(pcp_df.loc[end_loc, "DT_1"]).normalize()
-        daily_start = int(start.strftime("%Y%m%d"))
-        daily_end = int(end.strftime("%Y%m%d"))
-        gt_rows = pcp_df.index[pcp_df["DT_1"] >= start.strftime("%Y-%m-%d %H:%M:%S")]
+        daily_start = int(eff_ymd.loc[storm_loc])
+        daily_end = int(eff_ymd.loc[end_loc])
+        start = pd.to_datetime(str(daily_start), format="%Y%m%d")
+        end = pd.to_datetime(str(daily_end), format="%Y%m%d")
+        gt_rows = pcp_df.index[eff_ymd.astype(int) >= daily_start]
         current_pcp = int(gt_rows.min()) + 1 if len(gt_rows) else 1
         daily_dates = daily_df["YYYYMMDD"].astype(int)
         gt_d = daily_df.index[daily_dates >= daily_start]
@@ -467,7 +469,7 @@ def create_cli_file(data: WeppcliffData, header: str, export) -> None:
 
     pcp_loc = 15 if config.do_id else 5
     df_out, daily_df = export[0], export[1]
-    pcp_df = data.slot_df(pcp_loc).copy()
+    pcp_df = _filter_pcp_to_daily_window(data.slot_df(pcp_loc).copy(), daily_df)
     pcp_df["DT_1"] = pd.to_datetime(pcp_df["DT_1"]).dt.strftime("%Y-%m-%d %H:%M:%S")
 
     current_pcp, daily_rows = _resolve_cli_window(daily_df, pcp_df, config)

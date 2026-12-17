@@ -158,7 +158,7 @@ Before committing any `.cli` file to disk, WEPPCLIFF runs seven structural and p
 | --- | --- | --- |
 | **Rule 1** | Warning | Declared breakpoint count on daily header row matches actual breakpoint lines written |
 | **Rule 2** | **Error** | First breakpoint cumulative depth on a wet day must equal `0.00` |
-| **Rule 3** | **Error** | Breakpoint timestamps must be non-decreasing (allowing midnight wrap where previous time $\ge 24 - \epsilon$) |
+| **Rule 3** | **Error** | Breakpoint timestamps must be strictly non-decreasing within every calendar day (exact-midnight `00:00:00` intervals are attributed to `24.000` of the preceding hydrological day) |
 | **Rule 4** | **Error** | Cumulative breakpoint depth must be non-decreasing |
 | **Rule 5** | **Error** | All breakpoint times (including final point) must satisfy $t \le 24.00\text{ h}$ |
 | **Rule 6** | Warning | Negative breakpoint timestamps ($t < 0$) flagged |
