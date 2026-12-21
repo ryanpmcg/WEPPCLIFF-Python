@@ -1,7 +1,7 @@
 # Install WEPPCLIFF and verify the package imports.
 # One workflow covers both published lines:
-#   main  -> 2.0.x
-#   v2.1  -> 2.1.x
+#   main and v2.1 -> 2.1.x
+#   (main was the 2.0 line until 2026-12-21; 2.1 is now the default line.)
 #
 # Runner images are the newest GitHub-hosted matches (November 2026):
 #   Windows 11: windows-11-arm. GitHub has no Windows 11 x64 image;
@@ -81,7 +81,7 @@ jobs:
               raise SystemExit("cli_entry is not callable")
 
           ref = os.environ.get("REF_NAME") or ""
-          expected = {"main": "2.0.", "v2.1": "2.1."}.get(ref)
+          expected = {"main": "2.1.", "v2.1": "2.1."}.get(ref)
           if expected and not installed.startswith(expected):
               raise SystemExit(f"{ref} installed {installed}, expected {expected}*")
           print(f"install ok ({ref or 'untagged ref'})")

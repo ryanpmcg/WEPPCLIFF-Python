@@ -1,7 +1,7 @@
-# WEPPCLIFF User Manual (Version 2.1.0)
+# WEPPCLIFF User Manual (Version 2.1.1)
 
 - **Author:** Ryan P. McGehee
-- **Software Version:** 2.1.0 (Python)
+- **Software Version:** 2.1.1 (Python)
 - **Last Updated:** 2026-12-13
 
 ## Overview

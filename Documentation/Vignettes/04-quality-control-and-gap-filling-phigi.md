@@ -78,7 +78,7 @@ Open `Export/Imputation-Report.json` to inspect what PHIGI did:
   "n_event_imputed": 0,
   "n_dry_days_enforced": 4376,
   "provenance": {
-    "weppcliff_version": "2.1.0",
+    "weppcliff_version": "2.1.1",
     "seed": 42,
     "input_file": "ASOS_BPT_KMQE.csv",
     "input_sha256": "fff8f87809b21cc8..."

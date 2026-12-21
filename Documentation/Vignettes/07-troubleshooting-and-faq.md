@@ -32,7 +32,7 @@
 
 ### 7. Corporate Firewall Blocks `pip install` of `pymice-fcs`
 - **Cause:** Online Core installation fetches commit-pinned `pymice-fcs` from GitHub.
-- **Fix:** Use the offline `wheelhouse/` bundle (`Installer\Install.bat --locked`) or the standalone **WEPPCLIFF Pro** Windows installer (`WEPPCLIFF-Pro-2.1.0-Setup-x64.exe`), which requires neither Python nor internet access.
+- **Fix:** Use the offline `wheelhouse/` bundle (`Installer\Install.bat --locked`) or the standalone **WEPPCLIFF Pro** Windows installer (`WEPPCLIFF-Pro-2.1.1-Setup-x64.exe`), which requires neither Python nor internet access.
 
 ---
 

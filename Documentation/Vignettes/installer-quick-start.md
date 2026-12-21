@@ -107,7 +107,7 @@ pip install -e .
 
 ### Confirming Your Core Installation
 
-Run the version check—you should see `WEPPCLIFF 2.1.0`:
+Run the version check—you should see `WEPPCLIFF 2.1.1`:
 
 ```powershell
 # Windows
@@ -125,8 +125,8 @@ Run the version check—you should see `WEPPCLIFF 2.1.0`:
 
 ### Option A: Standalone Windows Installer (Easiest — No Python Needed)
 
-1. Double-click **`WEPPCLIFF-Pro-2.1.0-Setup-x64.exe`**.
-2. Follow the short setup wizard. Because it installs into your user directory (`PrivilegesRequired=lowest`), you do **not** need IT administrator rights.
+1. Double-click **`WEPPCLIFF-Pro-2.1.1-Setup-x64.exe`**.
+2. Follow the short setup wizard. It installs into your user directory, so you do **not** need IT administrator rights.
 3. Keep **"Add WEPPCLIFF Pro to user PATH (recommended)"** checked so `weppcliff` and `weppcliff-pro` work in any new PowerShell window.
 4. Once finished, your Start Menu contains five user shortcuts:
    - **WEPPCLIFF Pro Desktop Workbench** — launches the interactive desktop GUI (`weppcliff-pro gui`)
@@ -150,20 +150,20 @@ pip install -e /path/to/weppcliff-pro
 From the parent workspace directory containing both `2.1/` and `pro/`, build one self-contained image bundling Core 2.1, Pro 2.1, and all dependencies:
 
 ```bash
-docker build -f pro/packaging/Dockerfile -t weppcliff-pro:2.1.0 .
+docker build -f pro/packaging/Dockerfile -t weppcliff-pro:2.1.1 .
 ```
 
 The container automatically sets `WEPPCLIFF_ACCEPT_LICENSE=1`, runs as a non-root `weppcliff` user, and mounts your data and offline `.lic` license in `/work`:
 
 ```bash
-docker run --rm -e WEPPCLIFF_PRO_LICENSE=/work/license.lic -v "$(pwd):/work" weppcliff-pro:2.1.0 license-status
+docker run --rm -e WEPPCLIFF_PRO_LICENSE=/work/license.lic -v "$(pwd):/work" weppcliff-pro:2.1.1 license-status
 ```
 
 ### Confirming Your Pro Installation & Activating Your Seat
 
 ```bash
 weppcliff-pro --version
-# Expected output: WEPPCLIFF Pro 2.1.0
+# Expected output: WEPPCLIFF Pro 2.1.1
 
 weppcliff-pro --help
 # Lists workflow commands (check, stations, fetch, spatial-fill, report, export, gui)

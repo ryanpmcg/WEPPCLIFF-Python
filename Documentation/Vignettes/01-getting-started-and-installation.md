@@ -73,7 +73,7 @@ Installer\Install.bat --locked
 
 ## Option B: Installing WEPPCLIFF Pro (No Python Required)
 
-1. Double-click **`WEPPCLIFF-Pro-2.1.0-Setup-x64.exe`**.
+1. Double-click **`WEPPCLIFF-Pro-2.1.1-Setup-x64.exe`**.
 2. Review and accept the Commercial License Agreement.
 3. Keep **"Add WEPPCLIFF Pro to user PATH (recommended)"** checked.
 4. Click **Install**.
@@ -99,7 +99,7 @@ source .venv/bin/activate
 
 ```bash
 weppcliff --version
-# Expected: WEPPCLIFF 2.1.0
+# Expected: WEPPCLIFF 2.1.1
 
 weppcliff --help
 ```
@@ -107,7 +107,7 @@ weppcliff --help
 If you installed WEPPCLIFF Pro:
 ```bash
 weppcliff-pro --version
-# Expected: WEPPCLIFF Pro 2.1.0
+# Expected: WEPPCLIFF Pro 2.1.1
 ```
 
 ---

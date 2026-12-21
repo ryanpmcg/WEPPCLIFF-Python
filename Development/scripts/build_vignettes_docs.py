@@ -1567,7 +1567,7 @@ class PdfBookBuilder:
         ax.text(
             48,
             558,
-            f"Release v2.1.0  |  Ryan P. McGehee, Ph.D.  |  {date.today().isoformat()}",
+            f"Release v2.1.1  |  Ryan P. McGehee, Ph.D.  |  {date.today().isoformat()}",
             fontsize=11.0,
             color="#CBD5E1",
         )

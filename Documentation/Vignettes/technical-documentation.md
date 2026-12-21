@@ -1,6 +1,6 @@
 # WEPPCLIFF 2.1 & Pro — Technical Documentation
 
-> **Audience:** Hydrologists, soil-erosion modelers, research engineers, and peer reviewers. This reference explains how WEPPCLIFF 2.1 Core and WEPPCLIFF Pro work under the hood—data slots, equations, statistical imputation algorithms, `.cli` validation rules, and multi-climate verification results—grounded directly in the Python 2.1.0 implementation.
+> **Audience:** Hydrologists, soil-erosion modelers, research engineers, and peer reviewers. This reference explains how WEPPCLIFF 2.1 Core and WEPPCLIFF Pro work under the hood—data slots, equations, statistical imputation algorithms, `.cli` validation rules, and multi-climate verification results—grounded directly in the Python 2.1.1 implementation.
 
 ---
 
@@ -10,10 +10,10 @@
 
 WEPPCLIFF 2.1 separates meteorological processing, hierarchical gap filling, statistical utilities, and commercial tooling into modular packages whose production functions are strictly enforced to **`<= 50` physical lines** via AST regression tests (`Development/tests/test_function_length_budget.py` and `pro/tests/test_function_length_budget.py`):
 
-- **`Source/` (WEPPCLIFF Core `2.1.0`, AGPL-3.0):** CLI parsing (`args.py`, `config.py`), ingestion & unit conversion (`io.py`, `preprocess.py`, `units.py`, `cli_input.py`), quality control (`quality.py`), three-state precipitation event modeling (`missing_precip.py`), storm separation & erosivity (`storms.py`, `erosion.py`), daily/monthly/annual aggregation (`daily.py`, `precip.py`), CLIGEN `.cli` output & Rule 1–7 validation (`cli_output.py`, `cli_validate.py`), and workflow orchestration (`workflow.py`, `slots.py`).
+- **`Source/` (WEPPCLIFF Core `2.1.1`, AGPL-3.0):** CLI parsing (`args.py`, `config.py`), ingestion & unit conversion (`io.py`, `preprocess.py`, `units.py`, `cli_input.py`), quality control (`quality.py`), three-state precipitation event modeling (`missing_precip.py`), storm separation & erosivity (`storms.py`, `erosion.py`), daily/monthly/annual aggregation (`daily.py`, `precip.py`), CLIGEN `.cli` output & Rule 1–7 validation (`cli_output.py`, `cli_validate.py`), and workflow orchestration (`workflow.py`, `slots.py`).
 - **`Source/phigi/`:** Directed seven-layer hierarchical imputation (`l0_astronomy.py`, `l1_priors.py`, `l2_weather_types.py`, `l3_tau.py`, `l3_daily.py`, `l3_pymice.py`, `l4_precip_hurdle.py`, `l5_storm_generator.py`, `l5_ei_validate.py`, `pipeline.py`, `report.py`, `fair_compare.py`).
 - **`Source/weppcliff_impute/`:** Shared imputation primitives including `setup.py` (`adaptive_maxit`), `adapter.py` (PyMICE FCS wrapper), `temporal.py` (AR(1) observed-neighbor temporal blending), `storm_template.py`, `overlap.py` (interval scheduling and `DUR <= ANT` trimming), and `ei_validate.py`.
-- **`weppcliff_pro/` (WEPPCLIFF Pro `2.1.0`, Commercial):** Preflight validation (`check.py`), multi-source climate fetchers (`fetch.py`), bias-adjusted IDW spatial donor fill (`spatial.py`), model & GIS bridges (`bridges.py`), PDF/DOCX QA reports (`report.py`), V&V PDF generator (`vv_doc.py`), desktop QA Workbench (`gui.py`), and standalone Windows/Docker packaging (`packaging/`).
+- **`weppcliff_pro/` (WEPPCLIFF Pro `2.1.1`, Commercial):** Preflight validation (`check.py`), multi-source climate fetchers (`fetch.py`), bias-adjusted IDW spatial donor fill (`spatial.py`), model & GIS bridges (`bridges.py`), PDF/DOCX QA reports (`report.py`), V&V PDF generator (`vv_doc.py`), desktop QA Workbench (`gui.py`), and standalone Windows/Docker packaging (`packaging/`).
 
 ### 1.2 The 1-Based `WeppcliffData` Slot Container
 
