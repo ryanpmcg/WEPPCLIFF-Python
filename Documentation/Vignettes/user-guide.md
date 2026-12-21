@@ -58,6 +58,8 @@ Notice how tidy that is: **precipitation (`DT_1`, `PRECIP`) sits side by side ne
 | `W_DIR` | Meteorological wind direction (degrees from North) | **0–360°** | **0–360°** |
 | `STATION`, `LAT`, `LON`, `ELEV` | Station ID, decimal degrees (`-90..90`, `-180..180`), elevation | **m** | **ft** |
 
+`YYYY-MM-DD 00:00:00` on `DT_1` is midnight ending the **previous** calendar day (`24:00:00` on `D - 1`). A leading `YYYY-01-01 00:00:00` row outside the simulated daily window is excluded when filtering to that window.
+
 > **Watch Out for Solar Radiation Units!** Under both default `-u m` and `-u e`, WEPPCLIFF expects input `SO_RAD` in **daily mean W/m²** (typical values: `50–380 W/m²`) and automatically converts it to **Langleys/day** (`× 2.0650`) when writing the `.cli` file.
 > - **Have MJ/m²/day** (from NASA POWER, Open-Meteo, or agronomy portals)? Multiply by **`11.5741`** to get daily mean W/m².
 > - **Already have Langleys/day** (`150–750 Ly/day`)? Keep your numbers as-is and pass **`-u m SO_RAD`** (or **`-u e SO_RAD`** for English units) so WEPPCLIFF skips the `W/m² → Langley` conversion instead of doubling your solar radiation!

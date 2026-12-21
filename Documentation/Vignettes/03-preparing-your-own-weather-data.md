@@ -32,6 +32,8 @@ DT_1,PRECIP,DT_3,MAX_TEMP,MIN_TEMP,SO_RAD,W_VEL,W_DIR,DP_TEMP,STATION,LAT,LON,EL
 | `DT_1` | Precipitation timestamp | `YYYY-MM-DD HH:MM:SS` (customizable via `-dtf1`) | Same |
 | `PRECIP` | Incremental (or cumulative with `-cp`) rainfall depth | **mm** | **inches** |
 
+`DT_1` is the **end** of each precipitation interval. `YYYY-MM-DD 00:00:00` is midnight ending the **previous** calendar day (`24:00:00` on `D - 1`), not the start of day `D`. A leading `YYYY-01-01 00:00:00` row that falls outside the simulated daily window is excluded when filtering to that window.
+
 ### 2. Daily Weather Block (Required for `.cli` Output)
 | Column | Meaning | Metric (`-u m`) | English (`-u e`) |
 | --- | --- | --- | --- |

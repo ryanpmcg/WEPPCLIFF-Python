@@ -90,7 +90,7 @@ WEPPCLIFF accepts `.csv`, `.tsv`, delimited `.txt` (via `-delim`), or existing C
 | `STATION` | Metadata | text | Station name (first row); used when `-fn station`. |
 | `LAT`, `LON` | Metadata | decimal degrees | Station coordinates (used for solar astronomy & Köppen fallback). |
 | `ELEV` | Metadata | m / ft | Station elevation. |
-| `DT_1` | Precip | timestamp (`-dtf1`, default `%Y-%m-%d %H:%M:%S`) | End timestamp of each precipitation interval. ISO `T`/`Z` tokens are normalized automatically. |
+| `DT_1` | Precip | timestamp (`-dtf1`, default `%Y-%m-%d %H:%M:%S`) | End timestamp of each precipitation interval. `YYYY-MM-DD 00:00:00` is midnight ending the previous calendar day (`24:00:00` on `D - 1`). A leading `YYYY-01-01 00:00:00` row outside the simulated daily window is excluded. ISO `T`/`Z` tokens are normalized automatically. |
 | `PRECIP` | Precip | mm / in | Incremental (default) or cumulative (with `-cp`) precipitation depth. |
 | `DT_2` | Alt weather | timestamp (`-dtf2`) | Optional sub-daily temperature/humidity timestamp (enabled via `-alt`). |
 | `AIR_TEMP`, `REL_HUM` | Alt weather | °C / °F, % | Optional sub-daily air temp and relative humidity (`-alt`). |

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,6 +26,12 @@ from Source.cli_output import (  # noqa: E402
     _prepare_pcp_emit_context,
 )
 from Source.cli_validate import parse_cli_days, validate_cli_file, validate_day_emission  # noqa: E402
+
+VENV_PYTHON = next(
+    (p for p in (ROOT / ".venv" / "Scripts" / "python.exe", ROOT / ".venv" / "bin" / "python") if p.exists()),
+    None,
+)
+PYTHON = VENV_PYTHON if VENV_PYTHON is not None else Path(sys.executable)
 from Source.duration import modify_midnight_breakpoints  # noqa: E402
 
 NUM = r"(-?\d+\.\d+|NA)"
@@ -158,4 +167,170 @@ def test_midnight_rain_gap_and_dry_prev_day_and_leading_day0_midnight() -> None:
     # May 5: starter 0.0, 0.9 -> 2 lines.
     assert emitted["20210505"][0] == 2
     assert [t for t, _ in emitted["20210505"][1]] == pytest.approx([0.0, 0.9])
+
+
+def _write_issue2_1994_csv(path: Path) -> None:
+    """Full-year 1994 end-of-interval gauge file from GitHub issue #2."""
+    rows = ["DT_1,PRECIP,DT_3,MAX_TEMP,MIN_TEMP,SO_RAD,W_VEL,W_DIR,DP_TEMP,STATION,LAT,LON,ELEV"]
+    special = {
+        date(1994, 1, 16): [
+            "1994-01-16 00:00:00,0.00,1994-01-16 00:00:00,35.1,18.8,298.6,5.99,19,14.7,{meta}",
+            "1994-01-16 18:00:00,0.00,,,,,,,,,,",
+            "1994-01-16 19:00:00,0.59,,,,,,,,,,",
+            "1994-01-16 21:00:00,0.00,,,,,,,,,,",
+            "1994-01-16 22:00:00,0.39,,,,,,,,,,",
+            "1994-01-16 23:00:00,2.35,,,,,,,,,,",
+        ],
+        date(1994, 1, 17): [
+            "1994-01-17 00:00:00,0.39,1994-01-17 00:00:00,30.8,19.4,264.9,3.20,230,16.5,{meta}",
+        ],
+        date(1994, 1, 31): [
+            "1994-01-31 00:00:00,0.00,1994-01-31 00:00:00,35.4,21.5,319.4,4.73,48,12.6,{meta}",
+            "1994-01-31 23:00:00,0.00,,,,,,,,,,",
+        ],
+        date(1994, 2, 1): [
+            "1994-02-01 00:00:00,0.59,1994-02-01 00:00:00,34.6,21.1,240.7,5.58,351,15.6,{meta}",
+            "1994-02-01 15:00:00,0.00,,,,,,,,,,",
+            "1994-02-01 16:00:00,3.13,,,,,,,,,,",
+            "1994-02-01 21:00:00,0.00,,,,,,,,,,",
+            "1994-02-01 22:00:00,0.20,,,,,,,,,,",
+            "1994-02-01 23:00:00,0.20,,,,,,,,,,",
+        ],
+    }
+    day = date(1994, 1, 1)
+    first = True
+    while day <= date(1994, 12, 31):
+        meta = "MIDNIGHT-REPRO,-32.74309,146.58223,185" if first else ",,,"
+        if day in special:
+            rows.extend(line.format(meta=meta) for line in special[day])
+        else:
+            stamp = day.isoformat()
+            rows.append(
+                f"{stamp} 00:00:00,0.00,{stamp} 00:00:00,25.0,12.0,250.0,3.00,180,10.0,{meta}"
+            )
+        first = False
+        day += timedelta(days=1)
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def _pairs(day) -> list[tuple[float, float]]:
+    return [(bp.time_h, bp.depth_mm) for bp in day.breakpoints]
+
+
+def test_issue2_1994_midnight_end_of_interval(tmp_path: Path) -> None:
+    """Issue #2: exact-midnight rain belongs on the previous hydrological day.
+
+    Flags match the report (`-u m -sm 1 -ipb -bf 1 -pi f`). `-cp` is omitted:
+    it is a presence flag, so `-cp f` would enable cumulative differencing.
+    The issue states the default (`f`), which keeps interval depths.
+    """
+    src = tmp_path / "in"
+    out = tmp_path / "out"
+    exp = tmp_path / "exp"
+    plots = tmp_path / "plots"
+    src.mkdir()
+    _write_issue2_1994_csv(src / "midnight-end-interval.csv")
+
+    result = subprocess.run(
+        [
+            str(PYTHON),
+            str(ROOT / "weppcliff.py"),
+            "--quiet",
+            "--no-banner",
+            "-la",
+            "y",
+            "-d",
+            str(src),
+            "-f",
+            "midnight-end-interval.csv",
+            "-o",
+            str(out),
+            "-e",
+            str(exp),
+            "-p",
+            str(plots),
+            "-fn",
+            "midnight-end-interval",
+            "-u",
+            "m",
+            "-sm",
+            "1",
+            "-ipb",
+            "-bf",
+            "1",
+            "-pi",
+            "f",
+        ],
+        cwd=ROOT,
+        env={**os.environ, "WEPPCLIFF_ACCEPT_LICENSE": "1"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    cli = out / "midnight-end-interval.cli"
+    text = cli.read_text(encoding="utf-8")
+    by_date = {d.date_key: d for d in parse_cli_days(cli)}
+
+    jan16 = by_date["1994-01-16"]
+    assert jan16.breaks_declared == 6
+    assert _pairs(jan16) == [
+        (pytest.approx(18.0), pytest.approx(0.0)),
+        (pytest.approx(19.0), pytest.approx(0.59)),
+        (pytest.approx(21.0), pytest.approx(0.59)),
+        (pytest.approx(22.0), pytest.approx(0.98)),
+        (pytest.approx(23.0), pytest.approx(3.33)),
+        (pytest.approx(24.0), pytest.approx(3.72)),
+    ]
+    jan17 = by_date["1994-01-17"]
+    assert jan17.breaks_declared == 0
+    assert jan17.breakpoints == []
+
+    jan31 = by_date["1994-01-31"]
+    assert jan31.breaks_declared == 2
+    assert _pairs(jan31) == [
+        (pytest.approx(23.0), pytest.approx(0.0)),
+        (pytest.approx(24.0), pytest.approx(0.59)),
+    ]
+    feb1 = by_date["1994-02-01"]
+    assert feb1.breaks_declared == 5
+    assert _pairs(feb1) == [
+        (pytest.approx(15.0), pytest.approx(0.0)),
+        (pytest.approx(16.0), pytest.approx(3.13)),
+        (pytest.approx(21.0), pytest.approx(3.13)),
+        (pytest.approx(22.0), pytest.approx(3.33)),
+        (pytest.approx(23.0), pytest.approx(3.53)),
+    ]
+
+    header_at = next(
+        i for i, line in enumerate(text.splitlines()) if "observed monthly ave precipitation" in line.lower()
+    )
+    months = text.splitlines()[header_at + 1].split()
+    assert months[0] == "4.3"
+    assert months[1] == "3.5"
+    assert validate_cli_file(cli, errors_only=False) == []
+
+
+def test_hour24_drop_and_break_count_mismatch_are_errors(tmp_path: Path) -> None:
+    """Rule 3 and Rule 1 both fail a WEPP-unreadable midnight wrap."""
+    cli = tmp_path / "broken.cli"
+    cli.write_text(
+        "\n".join(
+            [
+                "  Day Month Year  Breaks  T-Max  T-Min   Rad   W-Vel  W-Dir  T-Dew",
+                "   1    2  1994      6    34.6   21.1  497.0    5.6  351.0   15.6",
+                "23.000   0.00",
+                "24.000   0.59",
+                "15.000   0.59",
+                "16.000   3.72",
+                "21.000   3.72",
+                "22.000   3.92",
+                "23.000   4.12",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    violations = validate_cli_file(cli, errors_only=False)
+    assert any(v.rule == 3 and v.severity == "error" for v in violations)
+    assert any(v.rule == 1 and v.severity == "error" for v in violations)
 

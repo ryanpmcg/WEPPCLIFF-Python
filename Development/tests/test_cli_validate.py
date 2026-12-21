@@ -76,12 +76,13 @@ def test_midnight_wrap_can_be_opted_in_for_legacy_inspection() -> None:
     assert violations == []
 
 
-def test_declared_actual_mismatch_flagged() -> None:
+def test_declared_actual_mismatch_is_error() -> None:
+    """WEPP reads the declared break count, so a mismatch is an error."""
     bps = [Breakpoint(1.0, 0.0)]
     violations = validate_breakpoint_sequence(
         bps, date_key="2000-01-01", stage="test", declared=2
     )
-    assert any(v.rule == 1 for v in violations)
+    assert any(v.rule == 1 and v.severity == "error" for v in violations)
 
 
 def test_negative_time_is_warn_for_r_parity() -> None:

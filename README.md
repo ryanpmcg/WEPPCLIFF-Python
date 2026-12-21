@@ -68,6 +68,7 @@ See [Documentation/Planning/AmputeImputeExperimentMatrix.md](Documentation/Plann
 ## Defaults and multi-climate validation
 
 - **`SO_RAD` input** under default `-u m` and `-u e` is daily mean **W/m²** (about 50–380). WEPPCLIFF converts it to Langleys/day (`× 2.0650`) in the `.cli` file. If the column is already Langleys/day (150–750), pass `-u m SO_RAD` or `-u e SO_RAD`.
+- **End-of-interval midnight (`00:00:00`):** For precipitation timestamps, `YYYY-MM-DD 00:00:00` is midnight ending the **previous** calendar day (`24:00:00` on `D - 1`), not the start of day `D`. A leading `YYYY-01-01 00:00:00` row that falls outside the simulated daily window is excluded when filtering precipitation to that window.
 - **MICE iterations (`-io`)** default to **20**. One missing column uses `maxit = 1`. Several missing columns scale from 5 up to `-io`.
 - **PHIGI vs legacy MICE** on 230 US ASOS stations (Köppen A/B/C/D, 920 runs, 0 errors). On `holdout_random`, PHIGI median `mass_ratio` is 0.998, depth bias +1.0%, I30 bias +1.2%, p90 I30 bias +0.9%, and `SO_RAD` RMSE is 118.2 versus 179.8 Ly/d (1.73× faster). Tables: [Development/reports/multistation_200_summary.md](Development/reports/multistation_200_summary.md).
 

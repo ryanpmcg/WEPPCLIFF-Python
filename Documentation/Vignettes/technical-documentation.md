@@ -152,11 +152,13 @@ For storms shorter than 30 minutes, $I_{30}$ is computed as $2 \times \text{stor
 
 ## 6. CLIGEN `.cli` Validation Rules (`Source/cli_validate.py`)
 
-Before committing any `.cli` file to disk, WEPPCLIFF runs seven structural and physical validation rules. Any `error` diverts the output to `<name>.cli.invalid` and raises `CLIValidationError`:
+Before committing any `.cli` file to disk, WEPPCLIFF runs seven structural and physical validation rules. Any `error` diverts the output to `<name>.cli.invalid` and raises `CLIValidationError`.
+
+End-of-interval precipitation timestamps treat `YYYY-MM-DD 00:00:00` as midnight ending the previous calendar day (`24:00:00` on `D - 1`). A leading `YYYY-01-01 00:00:00` row outside the simulated daily window is excluded when filtering precipitation to that window.
 
 | Rule | Severity | Exact Code Enforcement (`Source/cli_validate.py`) |
 | --- | --- | --- |
-| **Rule 1** | Warning | Declared breakpoint count on daily header row matches actual breakpoint lines written |
+| **Rule 1** | **Error** | Declared breakpoint count on the daily header must equal the breakpoint lines that follow. WEPP reads exactly that count, so a mismatch consumes the next day header |
 | **Rule 2** | **Error** | First breakpoint cumulative depth on a wet day must equal `0.00` |
 | **Rule 3** | **Error** | Breakpoint timestamps must be strictly non-decreasing within every calendar day (exact-midnight `00:00:00` intervals are attributed to `24.000` of the preceding hydrological day) |
 | **Rule 4** | **Error** | Cumulative breakpoint depth must be non-decreasing |

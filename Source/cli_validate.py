@@ -367,15 +367,14 @@ def validate_breakpoint_sequence(
     n = len(breakpoints)
 
     if n != declared:
-        # R WEPPCLIFF can declare more breaks than it writes (rain-gap adjbrkpt).
-        # Warn so AutoTest.1 can match R; structural gates may still surface the delta.
+        # WEPP reads this count exactly; a mismatch consumes the next day header.
         violations.append(
             Violation(
                 date_key,
                 stage,
                 1,
                 f"declared_breaks={declared} actual_lines={n}",
-                "warn",
+                "error",
             )
         )
 

@@ -2,6 +2,11 @@
 
 All notable changes to WEPPCLIFF-Python are documented in this file.
 
+## [2.1.1] — 2026-12-21
+
+### Fixed
+- **Bug Fix (#2):** Attribute exact-midnight (`00:00:00`) end-of-interval precipitation rows to the previous hydrological day (`24:00:00` on `D - 1`), update monthly precipitation headers accordingly, default `allow_midnight_wrap=False` (Rule 3 error on backward hour-24 transitions), and promote Rule 1 (`declared_breaks != actual_lines`) from warning to error so WEPP-incompatible `.cli` files fail validation.
+
 ## [2.1.0] — 2026-12-13
 
 ### Added
